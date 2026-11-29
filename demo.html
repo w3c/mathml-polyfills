@@ -7,9 +7,9 @@
   <title>MathML polyfill demo</title>
   <link rel="stylesheet" href="./menclose/menclose.css">
   <script>
-    // all-polyfills.js treats this value as "run on load". false skips that pass
-    // so this page can transform only the pasted MathML.
-    window.doNotRunTransformsOnPageLoad = false;
+    // Don't let all-polyfills.js transform the page on load, so that this page can
+    // transform only the pasted MathML.
+    window.doNotRunTransformsOnPageLoad = true;
   </script>
   <style>
     :root {
