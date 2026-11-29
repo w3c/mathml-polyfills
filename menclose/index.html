@@ -7,6 +7,7 @@
   <meta charset="utf-8" />
   <script type="module">
     import { _MathTransforms } from '../common/math-transforms.js'
+    import '../maction/maction.js'    // for the maction test; all-polyfills.js also runs it before menclose
     import './menclose.js'
     document.head.appendChild ( _MathTransforms.getCSSStyleSheet() );
 
@@ -132,6 +133,8 @@
   <p>This page contains some tests for the <a href=https://w3c.github.io/mathml/#menclose>menclose
       element</a>.
     These are rendered via the 'menclose.js' polyfill.
+    Where the browser draws all of an element's notations itself (Firefox draws most of them, but not the arrows
+    or <code>radical</code>), the polyfill leaves the element alone, so both columns show the browser's drawing.
   </p>
 
   <h2>Examples from MathML spec (some general examples)</h2>
@@ -286,7 +289,7 @@
     </thead>
     <tbody>
       <tr>
-        <td>menclose default (should be long division):</td>
+        <td>menclose with no notation (MathML 4: draws nothing; MathML 3 drew long division):</td>
         <td>
           <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
                   <menclose>
@@ -1250,7 +1253,7 @@
         </td>
       </tr>
       <tr>
-        <td>menclose with ony unknown notation values (foo and bar) -- should use default long div:</td>
+        <td>menclose with only unknown notation values (foo and bar) -- unknown values are ignored, so nothing is drawn:</td>
         <td>
           <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
                   <menclose notation="foo bar">
@@ -1277,6 +1280,104 @@
                         </mrow>
                         <mn>3</mn>
                       </mfrac>
+                    </menclose>
+                  </math>
+          </div>
+        </td>
+      </tr>
+      <tr>
+        <td>menclose BOX (upper case; notation values are case-insensitive, so this is a box):</td>
+        <td>
+          <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
+                  <menclose notation="BOX">
+                    <mi>x</mi>
+                    <mo>+</mo>
+                    <mi>y</mi>
+                  </menclose>
+                </math>
+        </td>
+        <td>
+          <div class="menclose-test-polyfill-root">
+            <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
+                    <menclose notation="BOX">
+                      <mi>x</mi>
+                      <mo>+</mo>
+                      <mi>y</mi>
+                    </menclose>
+                  </math>
+          </div>
+        </td>
+      </tr>
+      <tr>
+        <td>menclose updiagonalarrow (the MathML 3 name; drawn as northeastarrow):</td>
+        <td>
+          <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
+                  <menclose notation="updiagonalarrow">
+                    <mi>x</mi>
+                    <mo>+</mo>
+                    <mi>y</mi>
+                  </menclose>
+                </math>
+        </td>
+        <td>
+          <div class="menclose-test-polyfill-root">
+            <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
+                    <menclose notation="updiagonalarrow">
+                      <mi>x</mi>
+                      <mo>+</mo>
+                      <mi>y</mi>
+                    </menclose>
+                  </math>
+          </div>
+        </td>
+      </tr>
+      <tr>
+        <td>menclose box and northeastarrow with mathcolor="red" (the lines are red too):</td>
+        <td>
+          <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
+                  <menclose notation="box northeastarrow" mathcolor="red">
+                    <mi>x</mi>
+                    <mo>+</mo>
+                    <mi>y</mi>
+                  </menclose>
+                </math>
+        </td>
+        <td>
+          <div class="menclose-test-polyfill-root">
+            <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
+                    <menclose notation="box northeastarrow" mathcolor="red">
+                      <mi>x</mi>
+                      <mo>+</mo>
+                      <mi>y</mi>
+                    </menclose>
+                  </math>
+          </div>
+        </td>
+      </tr>
+      <tr>
+        <td>menclose box around a toggle maction (clicking a or b switches between them):</td>
+        <td>
+          <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
+                  <menclose notation="box">
+                    <maction actiontype="toggle">
+                      <mi>a</mi>
+                      <mi>b</mi>
+                    </maction>
+                    <mo>+</mo>
+                    <mi>x</mi>
+                  </menclose>
+                </math>
+        </td>
+        <td>
+          <div class="menclose-test-polyfill-root">
+            <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
+                    <menclose notation="box">
+                      <maction actiontype="toggle">
+                        <mi>a</mi>
+                        <mi>b</mi>
+                      </maction>
+                      <mo>+</mo>
+                      <mi>x</mi>
                     </menclose>
                   </math>
           </div>
