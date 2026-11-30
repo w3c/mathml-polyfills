@@ -28,9 +28,15 @@ with `// @ts-check`, using [`../tsconfig.json`](../tsconfig.json).
 
 ## Tests
 
-From this directory, `npm test` runs the Node mathvariant table check
-(`mathvariant/mathvarianttest.js`). The "Check polyfills" GitHub workflow runs that,
-plus type-checking and a trial bundle build.
+From this directory:
+
+- `npm test` runs the Node mathvariant table check (`mathvariant/mathvarianttest.js`).
+- `npm run test:stackalign` runs the elementary-math layout tests in Chromium
+  (`elem-math/stackalign-tests.html`). After `npm ci`, install the browser once with
+  `npx playwright install chromium`.
+
+The "Check polyfills" GitHub workflow runs both of those, plus type-checking and a
+trial bundle build.
 
 The packaging in all forms is exercised manually in the folder [`test-rollup-wraps`](test-rollup-wraps).
 
