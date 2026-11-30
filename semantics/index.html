@@ -70,12 +70,13 @@
   </p>
 
   <p>
-    Tests for <code>semantics.js</code>: the first element child of <code>semantics</code> should be the presentation
-    fragment (MathML 4). If presentation lives only in
+    Tests for <code>semantics.js</code>: the first element child of <code>semantics</code> should be presentation
+    MathML, since that is the only child MathML Core displays. If the first child isn't presentation MathML
+    (for example, it is Content MathML), the content of an
     <code class="small">annotation-xml</code> with
     <code class="small">encoding=MathML-Presentation</code> or
-    <code class="small">encoding=application/mathml-presentation+xml</code>, it is hoisted to the front; if a
-    non-presentation child appears first, the first direct presentation sibling is moved before it.
+    <code class="small">encoding=application/mathml-presentation+xml</code> is moved to the front (in an
+    <code>mrow</code> if it has several elements). Failing that, the first presentation child is moved to the front.
     After <code>_MathTransforms.transform</code>, use devtools to confirm child order under <code>semantics</code>.
   </p>
   <p>If correct, all examples should display as 
@@ -149,7 +150,7 @@
         <td>
           <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
             <semantics>
-              <annotation encoding="text/plain">x squared</annotation>
+              <annotation encoding="text/plain">a plus one</annotation>
               <annotation-xml encoding="application/mathml-presentation+xml">
                 <mrow>
                   <mi>a</mi>
@@ -157,6 +158,63 @@
                   <mn>1</mn>
                 </mrow>
                 </annotation-xml>
+            </semantics>
+          </math>
+        </td>
+      </tr>
+      <tr>
+        <td>Content MathML first, presentation in <code>annotation-xml</code>; the presentation is moved first</td>
+        <td>
+          <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
+            <semantics>
+              <apply>
+                <plus/>
+                <ci>a</ci>
+                <cn>1</cn>
+              </apply>
+              <annotation-xml encoding="MathML-Presentation">
+                <mrow>
+                  <mi>a</mi>
+                  <mo>+</mo>
+                  <mn>1</mn>
+                </mrow>
+              </annotation-xml>
+            </semantics>
+          </math>
+        </td>
+      </tr>
+      <tr>
+        <td>Several elements in <code>annotation-xml</code> (no <code>mrow</code>); they are wrapped in one <code>mrow</code></td>
+        <td>
+          <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
+            <semantics>
+              <apply>
+                <plus/>
+                <ci>a</ci>
+                <cn>1</cn>
+              </apply>
+              <annotation-xml encoding="application/mathml-presentation+xml">
+                <mi>a</mi>
+                <mo>+</mo>
+                <mn>1</mn>
+              </annotation-xml>
+            </semantics>
+          </math>
+        </td>
+      </tr>
+      <tr>
+        <td>An empty presentation <code>annotation-xml</code> is skipped; the later <code>mrow</code> is moved first</td>
+        <td>
+          <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
+            <semantics>
+              <annotation encoding="text/plain">a plus one</annotation>
+              <annotation-xml encoding="MathML-Presentation">
+              </annotation-xml>
+              <mrow>
+                <mi>a</mi>
+                <mo>+</mo>
+                <mn>1</mn>
+              </mrow>
             </semantics>
           </math>
         </td>
