@@ -1,40 +1,17 @@
-﻿/***
- * Converts an element with a mathvariant attribute other than 'normal' into
- * the same kind of element with the corresponding math-style character(s)
- * and no mathvariant attribute
+/***
+ * Checks getMathAlphanumeric() (math-alphanumerics.js) against an explicit table of
+ * the Unicode math alphanumeric characters. Run it with Node from the repository root:
+ *     node mathvariant/mathvarianttest.js
+ * It prints the number of matches and mismatches, and exits with status 1 on a mismatch.
  ***/
 /* -*- Mode: Java; tab-width: 4; indent-tabs-mode:nil; c-basic-offset: 4 -*- */
 /* vim: set ts=4 et sw=4 tw=80: */
 
 /* See the file ../LICENSE.txt for the LICENSE of this file. */
 
-import { _MathTransforms } from '../common/math-transforms.js'
+import { MATHVARIANT_STYLES, getMathAlphanumeric } from './math-alphanumerics.js'
 
-const mathvariants = {
-    // MathML mathvariant values to TeX unicode-math names in unimath-symbols.pdf
-    'normal': 'mup',
-    'bold': 'mbf',
-    'italic': 'mit',
-    'bold-italic': 'mbfit',
-    'double-struck': 'Bbb',
-    'bold-fraktur': 'mbffrak',
-    'script': 'mscr',
-    'bold-script': 'mbfscr',
-    'fraktur': 'mfrak',
-    'sans-serif': 'msans',
-    'bold-sans-serif': 'mbfsans',
-    'sans-serif-italic': 'mitsans',
-    'sans-serif-bold-italic': 'mbfitsans',
-    'monospace': 'mtt',
-    'isolated': 'misol',
-    'initial': 'minit',
-    'tailed': 'mtail',
-    'looped': 'mloop',
-    'stretched': 'mstrc',
-    'chancery': 'mchan',
-    'roundhand': 'mrhnd'
-};
-
+/** The math-style character for each character, by mathvariant value. */
 const mathAlphas = {
     "bold":{"0":"𝟎","1":"𝟏","2":"𝟐","3":"𝟑","4":"𝟒","5":"𝟓","6":"𝟔","7":"𝟕","8":"𝟖","9":"𝟗","A":"𝐀","B":"𝐁","C":"𝐂","D":"𝐃","E":"𝐄","F":"𝐅","G":"𝐆","H":"𝐇","I":"𝐈","J":"𝐉","K":"𝐊","L":"𝐋","M":"𝐌","N":"𝐍","O":"𝐎","P":"𝐏","Q":"𝐐","R":"𝐑","S":"𝐒","T":"𝐓","U":"𝐔","V":"𝐕","W":"𝐖","X":"𝐗","Y":"𝐘","Z":"𝐙","a":"𝐚","b":"𝐛","c":"𝐜","d":"𝐝","e":"𝐞","f":"𝐟","g":"𝐠","h":"𝐡","i":"𝐢","j":"𝐣","k":"𝐤","l":"𝐥","m":"𝐦","n":"𝐧","o":"𝐨","p":"𝐩","q":"𝐪","r":"𝐫","s":"𝐬","t":"𝐭","u":"𝐮","v":"𝐯","w":"𝐰","x":"𝐱","y":"𝐲","z":"𝐳","Α":"𝚨","Β":"𝚩","Γ":"𝚪","Δ":"𝚫","Ε":"𝚬","Ζ":"𝚭","Η":"𝚮","Θ":"𝚯","Ι":"𝚰","Κ":"𝚱","Λ":"𝚲","Μ":"𝚳","Ν":"𝚴","Ξ":"𝚵","Ο":"𝚶","Π":"𝚷","Ρ":"𝚸","Σ":"𝚺","Τ":"𝚻","Υ":"𝚼","Φ":"𝚽","Χ":"𝚾","Ψ":"𝚿","Ω":"𝛀","α":"𝛂","β":"𝛃","γ":"𝛄","δ":"𝛅","ε":"𝛆","ζ":"𝛇","η":"𝛈","θ":"𝛉","ι":"𝛊","κ":"𝛋","λ":"𝛌","μ":"𝛍","ν":"𝛎","ξ":"𝛏","ο":"𝛐","π":"𝛑","ρ":"𝛒","ς":"𝛓","σ":"𝛔","τ":"𝛕","υ":"𝛖","φ":"𝛗","χ":"𝛘","ψ":"𝛙","ω":"𝛚","ϑ":"𝛝","ϕ":"𝛟","ϖ":"𝛡","Ϝ":"𝟊","ϝ":"𝟋","ϰ":"𝛞","ϱ":"𝛠","ϴ":"𝚹","ϵ":"𝛜","∂":"𝛛","∇":"𝛁"},
     "bold-fraktur":{"A":"𝕬","B":"𝕭","C":"𝕮","D":"𝕯","E":"𝕰","F":"𝕱","G":"𝕲","H":"𝕳","I":"𝕴","J":"𝕵","K":"𝕶","L":"𝕷","M":"𝕸","N":"𝕹","O":"𝕺","P":"𝕻","Q":"𝕼","R":"𝕽","S":"𝕾","T":"𝕿","U":"𝖀","V":"𝖁","W":"𝖂","X":"𝖃","Y":"𝖄","Z":"𝖅","a":"𝖆","b":"𝖇","c":"𝖈","d":"𝖉","e":"𝖊","f":"𝖋","g":"𝖌","h":"𝖍","i":"𝖎","j":"𝖏","k":"𝖐","l":"𝖑","m":"𝖒","n":"𝖓","o":"𝖔","p":"𝖕","q":"𝖖","r":"𝖗","s":"𝖘","t":"𝖙","u":"𝖚","v":"𝖛","w":"𝖜","x":"𝖝","y":"𝖞","z":"𝖟"},
@@ -55,53 +32,14 @@ const mathAlphas = {
     "tailed":{"ج":"𞹂","ح":"𞹇","خ":"𞹗","س":"𞹎","ش":"𞹔","ص":"𞹑","ض":"𞹙","ع":"𞹏","غ":"𞹛","ق":"𞹒","ل":"𞹋","ن":"𞹍","ي":"𞹉","ٯ":"𞹟","ں":"𞹝"}
 }
 
-let init = false
-
-const convertMathvariant = (el) => {
-    // If the element el has a mathvariant attribute other than 'normal',
-    // replace the character(s) in el.textContent by the corresponding
-    // math-style characters and remove the attribute.
-    let mathVariant = el.getAttribute('mathvariant')
-    if (!mathVariant || mathVariant == 'normal')
-        return
-
-    let mathStyle = mathvariants[mathVariant]
-    if (!mathStyle)
-        return
-
-    if (!init) {
-        init = true
-        test()
-    }
-
-    let text = el.textContent
-    let val = ''
-    let removeAttr = true
-
-    for (let i = 0; i < text.length; i++) {
-        let ch = text[i]
-        let chT = mathAlphas[mathVariant] ? mathAlphas[mathVariant][ch] : ''
-
-        if (!chT) {
-            chT = getMathAlphanumeric(ch, mathStyle)
-            if (chT == ch)                  // Math styled char not in Unicode
-                removeAttr = false
-        }
-        val += chT
-    }
-    el.textContent = val
-    if (removeAttr)
-        el.removeAttribute('mathVariant')
-}
-
 function test() {
-// Compare table and code implementations
+    // Compare the table with getMathAlphanumeric()
     let failed = 0
     let success = 0
 
     Object.entries(mathAlphas).forEach(([mathvariant, val]) => {
         Object.keys(val).forEach((ch) => {
-            let chA = getMathAlphanumeric(ch, mathvariants[mathvariant])
+            let chA = getMathAlphanumeric(ch, MATHVARIANT_STYLES.get(mathvariant))
             let chT = mathAlphas[mathvariant][ch]
 
             if (chA != chT) {
@@ -114,6 +52,7 @@ function test() {
     })
     // Should be 1161 successes (as of Unicode 16.0) and 0 failures
     console.log("success = " + success + ": failed = " + failed)
+    const totalFailed = failed
 
     // Add tests for mathvariant = 'roundhand', 'chancery'. This test and
     // getMathAlphanumeric() produce script variants for lower-case script
@@ -124,7 +63,7 @@ function test() {
         let val = mathAlphas['script']
 
         Object.keys(val).forEach((ch) => {
-            let chA = getMathAlphanumeric(ch, mathvariants[mathvariant])
+            let chA = getMathAlphanumeric(ch, MATHVARIANT_STYLES.get(mathvariant))
             let chT = val[ch] + vs
 
             if (chA != chT) {
@@ -141,138 +80,12 @@ function test() {
     success += success1
     failed += failed1
     console.log("success = " + success + ": failed = " + failed)
+    return totalFailed + failed
 }
 
-const abjad = [0, 1, -1, 21, 22, 2, 7, 23, 3, 24, 19, 6, 14, 20, 17, 25, 8,
-    26, 15, 27, -1, -1, -1, -1, -1, -1, 16, 18, 10, 11, 12, 13, 4, 5, -1, 9]
-const dottedChars = '\u066E\u06BA\u06A1\u066F'
-const letterlikeDoubleStruck = {'C':'ℂ','H':'ℍ','N':'ℕ','P':'ℙ','Q':'ℚ','R':'ℝ','Z':'ℤ'}
-const letterlikeFraktur = {'C':'ℭ','H':'ℌ','I':'ℑ','R':'ℜ','Z':'ℨ'}
-const letterlikeScript = {'B':'ℬ','E':'ℰ','F':'ℱ','H':'ℋ','I':'ℐ','L':'ℒ','M':'ℳ','R':'ℛ','e':'ℯ','g':'ℊ','o':'ℴ'}
-//                          minit       mtail       mstrc       mloop        Bbb
-const missingCharMask = [0xF5080169, 0x5569157B, 0xA1080869, 0xF0000000, 0xF0000000]
-const offsetsGr = {'∂':51,'∇':25,'ϴ':17,'ϵ':52,'ϑ':53,'ϰ':54,'ϕ':55,'ϱ':56,'ϖ':57}
-const setsAr = ['misol', 'minit','mtail', 'mstrc', 'mloop', 'Bbb']
-const setsDigit = ['mbf', 'Bbb', 'msans', 'mbfsans', 'mtt']
-const setsEn = ['mbf', 'mit', 'mbfit', 'mscr', 'mbfscr', 'mfrak', 'Bbb', 'mbffrak', 'msans', 'mbfsans', 'mitsans', 'mbfitsans', 'mtt']
-const setsGr = ['mbf', 'mit', 'mbfit', 'mbfsans', 'mbfitsans']
-
-function getMathAlphanumeric(ch, mathStyle) {
-    // Return the Unicode math alphanumeric character corresponding to the
-    // unstyled character ch and the mathStyle. If no such math alphanumeric
-    // exists, return ch. The Unicode math alphanumerics are divided into four
-    // categories (ASCII digits, ASCII letters, Greek letters, and Arabic
-    // letters) each of which contains math-style character sets with specific
-    // character counts, e.g., 10 for the digit sets. This leads to a simple
-    // encoding scheme (see the ASCII digits category) that's a bit complicated
-    // by exceptions in the letter categories.
-    if (!mathStyle || mathStyle == 'mup')
-        return ch                           // No change for upright
-
-    let code = ch.charCodeAt(0)
-    let n                                   // Set index
-
-    // ASCII digits
-    if (ch >= '0' && ch <= '9') {
-        code += 0x1D7CE - 0x30              // Get math-digit codepoint
-        n = setsDigit.indexOf(mathStyle)
-        return n != -1 ? String.fromCodePoint(code + n * 10) : ch
-    }
-
-    // ASCII letters
-    if (/[A-Za-z]/.test(ch)) {
-        // Set up roundhand and chancery script styles
-        let varsel = ''
-        if (mathStyle == 'mchan' || mathStyle == 'mrhnd') {
-            varsel = mathStyle == 'mchan' ? '\uFE00' : '\uFE01'
-            mathStyle = 'mscr'
-        }
-		// Handle legacy Unicode Letterlike characters
-		let chT = ''
-		switch (mathStyle) {
-			case 'mit':                     // Math italic
-				if (ch == 'h')
-					return 'ℎ'			    // Letterlike italic h
-				break
-			case 'mfrak':                   // Math fraktur
-				chT = letterlikeFraktur[ch]
-				break
-			case 'mscr':                    // Math script
-				chT = letterlikeScript[ch]
-				break
-			case 'Bbb':                     // Math blackboard bold (double-struck)
-				chT = letterlikeDoubleStruck[ch]
-				break
-		}
-        if (chT)
-            return chT + varsel
-
-        n = setsEn.indexOf(mathStyle)       // Get set index
-		if (n == -1)                        // mathStyle isn't in setsEn
-			return ch
-
-		code -= 0x41                        // Compute char offset in set
-		if (code > 26)
-			code -= 6						// No punct between lower & uppercase
-
-        return String.fromCodePoint(code + 52 * n + 0x1D400) + varsel
-    }
-
-    // Greek letters
-    if (ch >= '\u0391' && ch <= '\u03F5' || ch == '∂' || ch == '∇') {
-        if (mathStyle == 'mbf') {           // Math bold Greek special cases
-            if (ch == 'Ϝ')
-                return '𝟊'                  // Digamma
-            if (ch == 'ϝ')
-                return '𝟋'                  // digamma
-        }
-        n = setsGr.indexOf(mathStyle)
-        if (n == -1)
-            return ch
-        let code0 = offsetsGr[ch]           // Offset if noncontiguous char
-        if (code0) {
-            code = code0
-        } else {
-            code -= 0x391                   // Map \Alpha to 0
-            if (code > 25)
-                code -= 6                   // Map 𝛼 down to end of UC Greek
-        }
-        return String.fromCodePoint(code + 58 * n + 0x1D6A8)
-    }
-    if (code < 0x627)                       // Unhandled codes preceding Arabic
-        return ch == 'ı'                    // Dotless i and j
-            ? '𝚤' : ch == 'ȷ'
-            ? '𝚥' : ch
-
-    if (code > 0x6BA)                       // No unhandled chars above U+06BA
-        return ch
-
-    // Arabic letters
-    n = setsAr.indexOf(mathStyle)
-    if (n == -1)
-        return ch
-
-    if (code <= 0x64A) {
-        // Translate code from the dictionary order followed approximately
-        // in the Unicode Arabic block to the abjad order used by Arabic math
-        // alphabetics. Both orders start with alef, e.g., U+0627
-        code = abjad[code - 0x0627]
-        if (code == -1)
-            return ch
-    } else {
-        code = dottedChars.indexOf(ch)     // Get dotted-char offset
-        if (code == -1)
-            return ch
-        code += 28
-    }
-    // Handle missing Arabic math characters
-    if (mathStyle == 'misol') {
-        if (code == 4)
-            n = 1                           // Use initial style's heh
-    } else if ((1 << code) & missingCharMask[n - 1])
-        return ch                           // Math-styled char not defined
-
-    return String.fromCodePoint(32 * n + code + 0x1EE00)
+if (test() > 0) {
+    // Report failure to Node (and so to CI) without needing Node's type definitions.
+    const nodeProcess = /** @type {any} */ (globalThis).process
+    if (nodeProcess)
+        nodeProcess.exitCode = 1
 }
-
-_MathTransforms.add('*[mathvariant]', convertMathvariant);
