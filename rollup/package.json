@@ -23,6 +23,7 @@
   "license": "MIT",
   "scripts": {
     "build": "npx rollup ../all-polyfills.js -f iife -o allpolyfillsbundle-script.js  --output.name _MathTransforms && npx rollup ../all-polyfills.js -f iife -o allpolyfillsbundle.js --output.name allpolyfillsbundle && npx rollup ../all-polyfills.js -f es -o allpolyfillsbundle-module.js",
-    "typecheck": "tsc -p ../tsconfig.json"
+    "typecheck": "tsc -p ../tsconfig.json",
+    "test": "node ../mathvariant/mathvarianttest.js"
   }
 }

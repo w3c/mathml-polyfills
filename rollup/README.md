@@ -28,11 +28,15 @@ with `// @ts-check`, using [`../tsconfig.json`](../tsconfig.json).
 
 ## Tests
 
-The packaging in all forms is tested in the folder [`test-rollup-wraps`](test-rollup-wraps).
+From this directory, `npm test` runs the Node mathvariant table check
+(`mathvariant/mathvarianttest.js`). The "Check polyfills" GitHub workflow runs that,
+plus type-checking and a trial bundle build.
 
-You can test `test-es-import.html` and `test-script-embed.html` by serving from
+The packaging in all forms is exercised manually in the folder [`test-rollup-wraps`](test-rollup-wraps).
+
+You can open `test-es-import.html` and `test-script-embed.html` by serving from
 this directory (`rollup`).
-You can test a webpack-based import by running `npm run build` then serving the `dist` directory.
+You can try a webpack-based import by running `npm run build` then serving the `dist` directory.
 
 ## Use as a script element
 
