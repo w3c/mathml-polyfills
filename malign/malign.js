@@ -205,7 +205,8 @@ function resolveGroupalign(maligngroup, ordinal, mtd, mtr, mtable, colIndex) {
 }
 
 /**
- * The 'decimal point' character for a node: nearest ancestor {@code mstyle[decimalpoint]}, else ".".
+ * The 'decimal point' character for a node, from the nearest {@code mstyle} or {@code math} ancestor that
+ * sets one: MathML 4's {@code decimalcharacter}, or MathML 3's {@code decimalpoint}. Else ".".
  * @param {Element} node
  * @returns {string}
  */
@@ -213,9 +214,10 @@ function getDecimalChar(node) {
   /** @type {Element | null} */
   let el = node;
   while (el) {
-    if (el.namespaceURI === MATHML_NS && el.localName === 'mstyle') {
-      const dp = el.getAttribute('decimalpoint');
+    if (el.namespaceURI === MATHML_NS && (el.localName === 'mstyle' || el.localName === 'math')) {
+      const dp = el.getAttribute('decimalcharacter') || el.getAttribute('decimalpoint');
       if (dp) return dp;
+      if (el.localName === 'math') break;
     }
     el = el.parentElement;
   }
