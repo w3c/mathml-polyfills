@@ -6,8 +6,8 @@
     <title>Browser transform MathML tests</title>
     <meta charset="utf-8" />
     <script>
-        // Keep acid-test button-driven: all-polyfills.js auto-runs transforms on load unless this is false.
-        window.doNotRunTransformsOnPageLoad = false;
+        // Keep acid-test button-driven: don't let all-polyfills.js transform the page on load.
+        window.doNotRunTransformsOnPageLoad = true;
     </script>
     <script type="module">
         import { _MathTransforms } from './all-polyfills.js?v=1.03'
