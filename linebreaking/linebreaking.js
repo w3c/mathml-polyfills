@@ -363,6 +363,28 @@ function leftMostChild(element) {
     return (element.tagName == 'mspace') ? element.nextElementSibling : element;
 }
 
+/**
+ * Left edge of the first item drawn on the line in 'mtd', skipping the indentation mspace.
+ * Indent targets are also measured as element boxes, so this compares like with like: Chrome puts an
+ * operator's lspace outside the mo's box and Firefox puts it inside, but the same on both lines.
+ * Only plain grouping elements are descended into, so a fraction or script counts as one item.
+ * @param {Element} mtd
+ * @returns {number}
+ */
+function lineContentLeft(mtd) {
+    let element = mtd.firstElementChild;
+    while (element && element.tagName === 'mspace') {
+        element = element.nextElementSibling;
+    }
+    while (element && (element.tagName === 'mrow' || element.tagName === 'mstyle') && element.firstElementChild) {
+        element = element.firstElementChild;
+        while (element.tagName === 'mspace' && element.nextElementSibling) {
+            element = element.nextElementSibling;
+        }
+    }
+    return (element || mtd).getBoundingClientRect().left;
+}
+
 function isMatchLessThanHalfWay(xStart, indent, maxWidth) {
     return (indent - xStart) <= 0.5 * maxWidth;
 }
@@ -461,10 +483,22 @@ function setupLineShifts(mtd, alignment, shiftAmount) {
     const mrow = mtd.firstElementChild;
 
     if (alignment === 'right') {
-        mrow.appendChild(mrow);
+        mrow.appendChild(mspace);
     } else {
         // works for both 'left' and 'center'
         mrow.insertBefore(mspace, mrow.firstElementChild);
+        if (alignment === 'left') {
+            // 'shiftAmount' is measured from the mtd's left edge, but the line's first item does not start
+            // there: an mtd can have padding (Chrome uses MathML Core's default; Firefox has none), and a
+            // leading operator has lspace. Now that the line is left aligned, measure where the first item
+            // actually starts and correct the mspace so it starts at mtd left + shiftAmount.
+            const error = lineContentLeft(mtd) - (mtd.getBoundingClientRect().left + shiftAmount);
+            if (Math.abs(error) > 0.5) {
+                const corrected = Math.max(0, shiftAmount - error);
+                mspace.setAttribute('width', corrected.toString() + 'px');
+                mtd.setAttribute(INDENT_AMOUNT, corrected.toString());
+            }
+        }
     }
     return;
 }

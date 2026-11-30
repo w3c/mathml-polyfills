@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<!-- See the file ../LICENSE.txt for the LICENSE of this file. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8"/>
+  <title>Linebreaking with the other polyfills</title>
+  <!-- Load the bundle entry point the way a page would, so this also tests
+       that all-polyfills.js runs linebreaking on each top-level math. -->
+  <script type="module" src="../all-polyfills.js"></script>
+  <style>
+    body { font-size: 20px; max-width: 60em; }
+    .example { margin: 1.5em 0; }
+    .example > p { margin: 0 0 0.3em 0; }
+    .narrow { width: 360px; border: 1px dashed lightblue; }
+  </style>
+</head>
+<body>
+  <h1>Linebreaking with the other polyfills</h1>
+  <p>
+    These examples are transformed by <code>all-polyfills.js</code>, so every polyfill runs before
+    linebreaking. Each line after the first should start at the place given in its description.
+  </p>
+
+  <div class="example">
+    <p>1. Forced breaks before the second "=" and before "+4x". The second line's "=" should be under
+      the first "="; the third line's "+" should be under the "+" after <i>x</i><sup>4</sup>.</p>
+    <math display="block">
+      <mrow>
+        <mrow><mi>f</mi><mo>&#x2061;</mo><mo>(</mo><mi>x</mi><mo>)</mo></mrow>
+        <mo id="lb1-equals">=</mo>
+        <mrow>
+          <msup><mrow><mo>(</mo><mrow><mi>x</mi><mo>+</mo><mn>1</mn></mrow><mo>)</mo></mrow><mn>4</mn></msup>
+          <mo linebreak="newline" indentalign="id" indenttarget="lb1-equals">=</mo>
+          <mrow>
+            <msup><mi>x</mi><mn>4</mn></msup>
+            <mo id="lb1-plus">+</mo>
+            <mrow><mn>4</mn><mo>&#x2062;</mo><msup><mi>x</mi><mn>3</mn></msup></mrow>
+            <mo>+</mo>
+            <mrow><mn>6</mn><mo>&#x2062;</mo><msup><mi>x</mi><mn>2</mn></msup></mrow>
+            <mo linebreak="newline" indentalignlast="id" indenttarget="lb1-plus">+</mo>
+            <mrow><mn>4</mn><mo>&#x2062;</mo><mi>x</mi></mrow>
+            <mo>+</mo>
+            <mn>1</mn>
+          </mrow>
+        </mrow>
+      </mrow>
+    </math>
+  </div>
+
+  <div class="example">
+    <p>2. Forced break with other polyfills on both lines: bevelled fractions, <code>mfenced</code>,
+      <code>menclose</code>, a bold <code>mathvariant</code>, and a named space. The second line's "="
+      should be under the first "=".</p>
+    <math display="block">
+      <mrow>
+        <mi>g</mi>
+        <mo id="lb2-equals">=</mo>
+        <mfrac bevelled="true"><mn>1</mn><mn>2</mn></mfrac>
+        <mo>&#x2062;</mo>
+        <mfenced><mi>a</mi><mi>b</mi></mfenced>
+        <mo>+</mo>
+        <menclose notation="box"><mi mathvariant="bold">v</mi></menclose>
+        <mo linebreak="newline" indentalign="id" indenttarget="lb2-equals">=</mo>
+        <mfrac bevelled="true"><mrow><mi>x</mi><mo>+</mo><mn>1</mn></mrow><mrow><mi>x</mi><mo>&#x2212;</mo><mn>1</mn></mrow></mfrac>
+        <mo rspace="thickmathspace">+</mo>
+        <mfenced open="{" close=""><mi>c</mi><mi>d</mi></mfenced>
+      </mrow>
+    </math>
+  </div>
+
+  <div class="example">
+    <p>3. Automatic breaks (no forced breaks) in a 360px-wide box. The expression contains bevelled
+      fractions and other polyfilled elements; it should break at "+" signs and the continuation lines
+      should be indented to line up with an operator on the first line.</p>
+    <div class="narrow">
+      <math display="block">
+        <mrow>
+          <mi>h</mi>
+          <mo>=</mo>
+          <mfrac bevelled="true"><mn>1</mn><mn>2</mn></mfrac>
+          <mo>+</mo>
+          <mfrac bevelled="true"><mn>1</mn><mn>3</mn></mfrac>
+          <mo>+</mo>
+          <mfenced><mi>a</mi><mi>b</mi></mfenced>
+          <mo>+</mo>
+          <menclose notation="box"><mi>y</mi></menclose>
+          <mo>+</mo>
+          <mfrac bevelled="true"><mrow><mi>x</mi><mo>+</mo><mn>1</mn></mrow><mrow><mi>x</mi><mo>&#x2212;</mo><mn>1</mn></mrow></mfrac>
+          <mo>+</mo>
+          <mi mathvariant="bold">w</mi>
+          <mo>+</mo>
+          <mfrac bevelled="true"><mn>5</mn><mn>7</mn></mfrac>
+          <mo>+</mo>
+          <msup><mi>z</mi><mn>2</mn></msup>
+        </mrow>
+      </math>
+    </div>
+  </div>
+
+  <div class="example">
+    <p>4. Automatic breaks from <code>maxwidth="200px"</code>, with bevelled fractions. The continuation
+      line's "+" should be under a "+" on the first line.</p>
+    <math display="block" maxwidth="200px">
+      <mrow>
+        <mi>k</mi>
+        <mo>=</mo>
+        <mfrac bevelled="true"><mi>a</mi><mi>b</mi></mfrac>
+        <mo>+</mo>
+        <mfrac bevelled="true"><mi>c</mi><mi>d</mi></mfrac>
+        <mo>+</mo>
+        <mfrac bevelled="true"><mi>e</mi><mi>f</mi></mfrac>
+        <mo>+</mo>
+        <mfrac bevelled="true"><mi>g</mi><mi>h</mi></mfrac>
+        <mo>+</mo>
+        <mfrac bevelled="true"><mi>i</mi><mi>j</mi></mfrac>
+      </mrow>
+    </math>
+  </div>
+</body>
+</html>
