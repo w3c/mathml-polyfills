@@ -1,0 +1,507 @@
+<!DOCTYPE html>
+<!-- See the file ../LICENSE.txt for the LICENSE of this file. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8"/>
+    <title>Elementary math: stackalign tests</title>
+    <style>
+      .test {
+        border: 1px solid lightgray;
+        margin: 1ex 0;
+        padding: 0.5ex 1em;
+      }
+      .test.pass { border-left: 6px solid green; }
+      .test.fail { border-left: 6px solid red; background-color: #fee; }
+      .test h3 { font-size: 100%; margin: 0.5ex 0; }
+      .test .result { font-weight: bold; }
+      .layouts { display: flex; gap: 3em; align-items: flex-start; }
+      pre { margin: 0; padding: 0.5ex; background-color: #f6f6f6; }
+      pre.expected { display: none; }
+      .fail pre.expected { display: block; }
+      #summary { font-size: 120%; font-weight: bold; }
+    </style>
+  </head>
+  <body>
+    <h1>stackalign tests</h1>
+    <p>
+      Each test draws <code>mstack</code>/<code>mlongdiv</code> with the polyfill and reads the layout back as text:
+      one character per column (a cell with a carry is written <code>[digit^carry]</code>,
+      a blank cell with a vertical line is <code>|</code>, and the lefttop curve is <code>)</code>).
+      A line of <code>_</code> under a row marks the cells that are underlined.
+      Trailing blanks are dropped.
+    </p>
+    <p>
+      The <code>stackalign</code> column of each row is an alignment point inside the row:
+      <code>right</code> is after the last cell, <code>left</code> is before the first cell,
+      <code>center</code> is the middle cell (the one right of the middle for an even number of cells), and
+      <code>decimalpoint</code> is the decimal point (or the implied one right of the first number).
+      <code>position</code>, <code>shift</code>, and <code>msline</code> are relative to that point.
+    </p>
+    <p id="summary">Running...</p>
+
+    <h2>mstack</h2>
+
+    <div class="test" data-name="center: rows whose widths differ by an odd number (this used to throw)">
+      <math display="block"><mstack stackalign="center"><mn>123</mn><mn>3456</mn></mstack></math>
+      <pre class="expected">
+ 123
+3456</pre>
+    </div>
+
+    <div class="test" data-name="center: the middle columns line up (2 is over 5, 0, and 4)">
+      <math display="block"><mstack stackalign="center">
+        <mn>2123.4</mn>
+        <msrow><mn>456.018</mn><mo>+</mo></msrow>
+        <msline/>
+        <mn>2579.418</mn>
+      </mstack></math>
+      <pre class="expected">
+ 2123.4
+456.018+
+________
+2579.418</pre>
+    </div>
+
+    <div class="test" data-name="left">
+      <math display="block"><mstack stackalign="left">
+        <mn>2123.4</mn>
+        <msrow><mn>456.018</mn><mo>+</mo></msrow>
+        <msline/>
+        <mn>2579.418</mn>
+      </mstack></math>
+      <pre class="expected">
+2123.4
+456.018+
+________
+2579.418</pre>
+    </div>
+
+    <div class="test" data-name="right">
+      <math display="block"><mstack stackalign="right">
+        <mn>2123.4</mn>
+        <msrow><mn>456.018</mn><mo>+</mo></msrow>
+        <msline/>
+        <mn>2579.418</mn>
+      </mstack></math>
+      <pre class="expected">
+  2123.4
+456.018+
+________
+2579.418</pre>
+    </div>
+
+    <div class="test" data-name="right, position=-1: the 5 is one column right of the 3 (this used to do nothing)">
+      <math display="block"><mstack stackalign="right"><mn>123</mn><msrow position="-1"><mn>45</mn></msrow></mstack></math>
+      <pre class="expected">
+123
+  45</pre>
+    </div>
+
+    <div class="test" data-name="right, position=1: the 5 is one column left of the 3">
+      <math display="block"><mstack stackalign="right"><mn>123</mn><msrow position="1"><mn>45</mn></msrow></mstack></math>
+      <pre class="expected">
+123
+45</pre>
+    </div>
+
+    <div class="test" data-name="left, position=1: the 4 is one column left of the 1 (this used to do nothing)">
+      <math display="block"><mstack stackalign="left"><mn>123</mn><msrow position="1"><mn>45</mn></msrow></mstack></math>
+      <pre class="expected">
+ 123
+45</pre>
+    </div>
+
+    <div class="test" data-name="left, position=-1: the 4 is one column right of the 1">
+      <math display="block"><mstack stackalign="left"><mn>123</mn><msrow position="-1"><mn>45</mn></msrow></mstack></math>
+      <pre class="expected">
+123
+ 45</pre>
+    </div>
+
+    <div class="test" data-name="center, position=1: the 7 (middle of 678) is one column left of the 3 (middle of 12345)">
+      <math display="block"><mstack stackalign="center"><mn>12345</mn><msrow position="1"><mn>678</mn></msrow></mstack></math>
+      <pre class="expected">
+12345
+678</pre>
+    </div>
+
+    <div class="test" data-name="msgroup shift with stackalign=left: each row is one more column to the right">
+      <math display="block"><mstack stackalign="left">
+        <msgroup shift="-1"><mn>12</mn><mn>34</mn><mn>56</mn></msgroup>
+      </mstack></math>
+      <pre class="expected">
+12
+ 34
+  56</pre>
+    </div>
+
+    <div class="test" data-name="an unknown stackalign value is treated as decimalpoint">
+      <math display="block"><mstack stackalign="bogus"><mn>1.5</mn><mn>12</mn></mstack></math>
+      <pre class="expected">
+ 1.5
+12</pre>
+    </div>
+
+    <h2>msline with a length</h2>
+    <p>The line is placed as if it were a number with <code>length</code> digits.</p>
+
+    <div class="test" data-name="right, length=2: under the 2 rightmost columns">
+      <math display="block"><mstack stackalign="right"><mn>1234</mn><mn>56</mn><msline length="2"/></mstack></math>
+      <pre class="expected">
+1234
+  56
+  __</pre>
+    </div>
+
+    <div class="test" data-name="left, length=2: under the 2 leftmost columns">
+      <math display="block"><mstack stackalign="left"><mn>1234</mn><mn>56</mn><msline length="2"/></mstack></math>
+      <pre class="expected">
+1234
+56
+__</pre>
+    </div>
+
+    <div class="test" data-name="center, length=2: centered like the 2-digit row above it">
+      <math display="block"><mstack stackalign="center"><mn>1234</mn><mn>56</mn><msline length="2"/></mstack></math>
+      <pre class="expected">
+1234
+ 56
+ __</pre>
+    </div>
+
+    <div class="test" data-name="left, length=2, position=1: one column left of the 56">
+      <math display="block"><mstack stackalign="left"><mn>1234</mn><mn>56</mn><msline length="2" position="1"/></mstack></math>
+      <pre class="expected">
+ 1234
+ 56
+__</pre>
+    </div>
+
+    <div class="test" data-name="right, length=2, position=-1: one column right of the 56">
+      <math display="block"><mstack stackalign="right"><mn>1234</mn><mn>56</mn><msline length="2" position="-1"/></mstack></math>
+      <pre class="expected">
+1234
+  56
+   __</pre>
+    </div>
+
+    <div class="test" data-name="decimalpoint, length=3, position=-3: starts at the decimal point and goes past the end of the row">
+      <math display="block"><mstack><mn>12.34</mn><mn>5.6</mn><msline length="3" position="-3"/></mstack></math>
+      <pre class="expected">
+12.34
+ 5.6
+  ___</pre>
+    </div>
+
+    <h2>mscarries</h2>
+    <p>The last carry is over the last column of the row below
+      (for <code>decimalpoint</code>, the last column left of the decimal point).</p>
+
+    <div class="test" data-name="left: the carry is over the 4">
+      <math display="block"><mstack stackalign="left">
+        <mscarries><mn>1</mn><none/></mscarries>
+        <mn>45</mn>
+        <mn>123</mn>
+      </mstack></math>
+      <pre class="expected">
+[4^1]5
+123</pre>
+    </div>
+
+    <div class="test" data-name="center: the carries are over the 4 and 5">
+      <math display="block"><mstack stackalign="center">
+        <mscarries><mn>1</mn><mn>1</mn><none/></mscarries>
+        <mn>456</mn>
+        <mn>78</mn>
+      </mstack></math>
+      <pre class="expected">
+[4^1][5^1]6
+78</pre>
+    </div>
+
+    <div class="test" data-name="right: the carry is over the 4">
+      <math display="block"><mstack stackalign="right">
+        <mscarries><mn>1</mn><none/></mscarries>
+        <mn>45</mn>
+        <mn>123</mn>
+      </mstack></math>
+      <pre class="expected">
+ [4^1]5
+123</pre>
+    </div>
+
+    <h2>mlongdiv</h2>
+
+    <div class="test" data-name=":right=right with stackalign=right: the rows stay under 276 (they used to line up with the end of '= 23'), and the lines stop at the stack rather than running under ':12=23'">
+      <math display="block"><mlongdiv longdivstyle=":right=right" stackalign="right">
+        <mn>12</mn><mn>23</mn>
+        <msrow><none/><mn>2</mn><mn>7</mn><mn>6</mn></msrow>
+        <msrow><mo>-</mo><mn>2</mn><mn>4</mn><none/></msrow>
+        <msline/>
+        <msrow><none/><none/><mn>3</mn><mn>6</mn></msrow>
+        <msrow><none/><mo>-</mo><mn>3</mn><mn>6</mn></msrow>
+        <msline/>
+        <msrow><none/><none/><none/><mn>0</mn></msrow>
+      </mlongdiv></math>
+      <pre class="expected">
+ 276:12=23
+−24
+_____
+  36
+ −36
+_____
+   0</pre>
+    </div>
+
+    <div class="test" data-name="mediumstackedrightright: 10 starts under the 2 of 12 (the rows below the line used to move one column right)">
+      <math display="block"><mlongdiv longdivstyle="mediumstackedrightright">
+        <mn>3</mn><mn>435</mn><mn>1305</mn>
+        <msgroup position="2" shift="-1">
+          <msgroup><mn>12</mn><msline length="2"/></msgroup>
+          <msgroup><mn>10</mn><mn>9</mn><msline length="2"/></msgroup>
+          <msgroup><mn>15</mn><mn>15</mn><msline length="2"/><mn>0</mn></msgroup>
+        </msgroup>
+      </mlongdiv></math>
+      <pre class="expected">
+1305|3
+     ___
+12  |435
+__
+ 10
+  9
+ __
+  15
+  15
+  __
+   0</pre>
+    </div>
+
+    <div class="test" data-name="shortstackedrightright: 10 starts under the 2 of 12, and 435 is under the 3">
+      <math display="block"><mlongdiv longdivstyle="shortstackedrightright">
+        <mn>3</mn><mn>435</mn><mn>1305</mn>
+        <msgroup position="2" shift="-1">
+          <msgroup><mn>12</mn><msline length="2"/></msgroup>
+          <msgroup><mn>10</mn><mn>9</mn><msline length="2"/></msgroup>
+          <msgroup><mn>15</mn><mn>15</mn><msline length="2"/><mn>0</mn></msgroup>
+        </msgroup>
+      </mlongdiv></math>
+      <pre class="expected">
+1305|3
+     ___
+12   435
+__
+ 10
+  9
+ __
+  15
+  15
+  __
+   0</pre>
+    </div>
+
+    <div class="test" data-name="stackedrightright: 10 starts under the 2 of 12">
+      <math display="block"><mlongdiv longdivstyle="stackedrightright">
+        <mn>3</mn><mn>435</mn><mn>1305</mn>
+        <msgroup position="2" shift="-1">
+          <msgroup><mn>12</mn><msline length="2"/></msgroup>
+          <msgroup><mn>10</mn><mn>9</mn><msline length="2"/></msgroup>
+          <msgroup><mn>15</mn><mn>15</mn><msline length="2"/><mn>0</mn></msgroup>
+        </msgroup>
+      </mlongdiv></math>
+      <pre class="expected">
+1305|3
+     ___
+12  |435
+__
+ 10 |
+  9 |
+ __
+  15|
+  15|
+  __
+   0|</pre>
+    </div>
+
+    <h3>Every longdivstyle and stackalign value</h3>
+    <p>
+      The stack below is written two ways: the way the MathML spec writes it
+      (<code>stackalign="decimalpoint"</code>, with <code>position</code> moving the <code>−24</code> row left), and with every
+      row padded with <code>&lt;none/&gt;</code> to the same width and <code>stackalign</code> set to
+      <code>right</code>, <code>left</code>, or <code>center</code>. Because the padded rows are all the same width,
+      each <code>stackalign</code> value has to draw the same thing as the spec form.
+      (For the styles where the result is lined up with the stack, the result is padded too.)
+    </p>
+    <div id="longdiv-tests"></div>
+
+    <script type="module">
+      import { _MathTransforms } from '../common/math-transforms.js'
+      import './elemMath.js'
+
+      const LONGDIV_STYLES = ['lefttop', 'stackedrightright', 'mediumstackedrightright', 'shortstackedrightright',
+                              'righttop', 'left/\\right', 'left)(right', ':right=right', 'stackedleftleft', 'stackedleftlinetop'];
+      // In these styles the result is a row that is lined up with the stack; in the others it is put next to the stack.
+      const RESULT_IS_A_STACK_ROW = ['lefttop', 'righttop', 'stackedleftlinetop'];
+
+      /** 276 ÷ 12 = 23, as the MathML spec writes it. */
+      function specForm(style) {
+        return `<math display="block"><mlongdiv longdivstyle="${style}">
+            <mn>12</mn><mn>23</mn>
+            <mn>276</mn>
+            <msrow position="1"><mo>-</mo><mn>24</mn></msrow>
+            <msline/>
+            <mn>36</mn>
+            <msrow><mo>-</mo><mn>36</mn></msrow>
+            <msline/>
+            <mn>0</mn>
+          </mlongdiv></math>`;
+      }
+
+      /** The same division with every row padded with none to the same width (the form MathCAT produces). */
+      function paddedForm(style, stackAlign) {
+        const result = RESULT_IS_A_STACK_ROW.includes(style) ?
+            '<msrow><none/><none/><mn>2</mn><mn>3</mn></msrow>' : '<mn>23</mn>';
+        return `<math display="block"><mlongdiv longdivstyle="${style}" stackalign="${stackAlign}">
+            <mn>12</mn>${result}
+            <msrow><none/><mn>2</mn><mn>7</mn><mn>6</mn></msrow>
+            <msrow><mo>-</mo><mn>2</mn><mn>4</mn><none/></msrow>
+            <msline/>
+            <msrow><none/><none/><mn>3</mn><mn>6</mn></msrow>
+            <msrow><none/><mo>-</mo><mn>3</mn><mn>6</mn></msrow>
+            <msline/>
+            <msrow><none/><none/><none/><mn>0</mn></msrow>
+          </mlongdiv></math>`;
+      }
+
+      function addLongDivTests() {
+        const container = document.getElementById('longdiv-tests');
+        for (const style of LONGDIV_STYLES) {
+          for (const stackAlign of ['right', 'left', 'center']) {
+            const test = document.createElement('div');
+            test.className = 'test';
+            test.dataset.name = `longdivstyle="${style}", stackalign="${stackAlign}" draws the same as the spec form`;
+            test.dataset.sameAs = 'true';
+            test.innerHTML = `<div class="layouts"><div>spec form${specForm(style)}</div>` +
+                             `<div>padded, stackalign="${stackAlign}"${paddedForm(style, stackAlign)}</div></div>`;
+            container.appendChild(test);
+          }
+        }
+      }
+
+      /** @param {string} s */
+      const removeSpacers = s => s.replace(/[  ]/g, '').trim();
+
+      /** One text token for a grid cell. */
+      function cellToken(cell) {
+        if (cell.querySelector('.curved-line')) {
+          return ')';
+        }
+        // A trailing cell (what follows the dividend on the first line of the one-line long
+        // division styles) holds one box per character.
+        const boxes = cell.querySelectorAll(':scope > .elem-math-cell');
+        if (boxes.length > 0) {
+          return [...boxes].map(cellToken).join('');
+        }
+        const clone = cell.cloneNode(true);
+        clone.querySelectorAll('.hidden-digit').forEach(el => el.remove());
+        let carry = '';
+        const carryEl = clone.querySelector('.carry');
+        if (carryEl) {
+          carry = removeSpacers(carryEl.textContent);
+          carryEl.remove();
+        }
+        let text = removeSpacers(clone.textContent);
+        if (!text && /border-(left|right)/.test(cell.getAttribute('style') || '')) {
+          text = '|';
+        }
+        if (!text) {
+          text = ' ';
+        }
+        const token = carry ? `${text}^${carry}` : text;
+        return token.length > 1 ? `[${token}]` : token;
+      }
+
+      /** The layout drawn in `host`'s shadow root, as text. */
+      function gridText(host) {
+        const cells = host.shadowRoot.querySelectorAll('div.elem-math > div.elem-math-cell:not(.elem-math-spacer)');
+        /** @type {Map<number, Element[]>} */
+        const rows = new Map();
+        for (const cell of cells) {
+          const iRow = parseInt(cell.style.gridRow);
+          const iCol = parseInt(cell.style.gridColumn);
+          if (!rows.has(iRow)) {
+            rows.set(iRow, []);
+          }
+          rows.get(iRow)[iCol - 1] = cell;
+        }
+        const lines = [];
+        for (const iRow of [...rows.keys()].sort((a, b) => a - b)) {
+          let text = '';
+          let underline = '';
+          for (const cell of rows.get(iRow)) {
+            const token = cell ? cellToken(cell) : ' ';
+            const isUnderlined = cell && /border-bottom/.test(cell.getAttribute('style') || '');
+            text += token;
+            underline += (isUnderlined ? '_' : ' ').repeat(token.length);
+          }
+          lines.push(text.trimEnd());
+          if (underline.trim()) {
+            lines.push(underline.trimEnd());
+          }
+        }
+        return lines.join('\n');
+      }
+
+      function showText(test, label, text) {
+        const div = document.createElement('div');
+        div.textContent = label;
+        const pre = document.createElement('pre');
+        pre.textContent = text;
+        div.appendChild(pre);
+        test.appendChild(div);
+      }
+
+      function runTest(test) {
+        const heading = document.createElement('h3');
+        heading.textContent = test.dataset.name;
+        test.prepend(heading);
+        const result = document.createElement('span');
+        result.className = 'result';
+        heading.prepend(result);
+
+        let passed = false;
+        try {
+          _MathTransforms.transform(test);
+          const hosts = [...test.querySelectorAll('*')].filter(el => el.shadowRoot);
+          const layouts = hosts.map(gridText);
+          if (test.dataset.sameAs) {
+            passed = layouts.length === 2 && layouts[0] === layouts[1];
+            if (!passed) {
+              layouts.forEach((layout, i) => showText(test, i === 0 ? 'spec form:' : 'padded form:', layout));
+            }
+          } else {
+            const expected = test.querySelector('pre.expected').textContent.replace(/^\n/, '');
+            passed = layouts.length === 1 && layouts[0] === expected;
+            if (!passed) {
+              showText(test, 'expected:', expected);
+              showText(test, 'actual:', layouts.length === 1 ? layouts[0] : `${layouts.length} drawings`);
+            }
+          }
+        } catch (e) {
+          showText(test, 'error:', String(e && e.stack || e));
+        }
+        test.classList.add(passed ? 'pass' : 'fail');
+        result.textContent = passed ? 'PASS: ' : 'FAIL: ';
+        return passed;
+      }
+
+      addLongDivTests();
+      const tests = [...document.querySelectorAll('.test')];
+      const nPassed = tests.filter(runTest).length;
+      const summary = `${nPassed} of ${tests.length} tests passed`;
+      document.getElementById('summary').textContent = summary;
+      document.title = summary;
+      // For headless CI (elem-math/run-stackalign-tests.mjs).
+      window.__STACKALIGN_RESULT__ = { nPassed, nTotal: tests.length, nFailed: tests.length - nPassed };
+    </script>
+  </body>
+</html>
