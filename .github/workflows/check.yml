@@ -7,6 +7,8 @@ on:
   pull_request:
     paths:
       - '**.js'
+      - '**.mjs'
+      - 'elem-math/stackalign-tests.html'
       - 'tsconfig.json'
       - 'rollup/package.json'
       - 'rollup/package-lock.json'
@@ -41,6 +43,14 @@ jobs:
       - name: Run mathvariant tests
         working-directory: rollup
         run: npm test
+
+      - name: Install Playwright Chromium
+        working-directory: rollup
+        run: npx playwright install --with-deps chromium
+
+      - name: Run stackalign tests
+        working-directory: rollup
+        run: npm run test:stackalign
 
       - name: Build bundles
         working-directory: rollup
