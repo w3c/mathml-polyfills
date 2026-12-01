@@ -6,61 +6,78 @@
 
 export const MATHML_NS = "http://www.w3.org/1998/Math/MathML";
 
-/*
-    A really basic implementation, this will be a module.
+/**
+ * The registry of polyfills. Each polyfill calls add() with a selector and a function that
+ * transforms a matching element, and transform() runs them all on part of a page.
  */
-  export const _MathTransforms = {
-    _plugins: new Map(),
-    // Registration order, including repeated selectors. `_plugins` keeps only the
-    // last callback for a selector, which is the wrong order for `math`: mstyle
-    // registers it first and linebreaking replaces the callback in that same
-    // early slot, so the line-breaking clone was taken before later polyfills ran.
-    _pluginList: [],
-    _css: '',
-    _createStyleSheet: str => {
-      if (str.length !== _MathTransforms.cssKey) {    // always true the first time because _MathTransforms.cssKey is undefined
-        _MathTransforms.cssKey = str.length;
-        const style = document.createElement ( 'style' );
-        style.textContent = str;
-        document.head.appendChild ( style );
-        _MathTransforms.styleSheet = style      // cached stylesheet
-        document.head.removeChild ( style );
-      }
-      return _MathTransforms.styleSheet
-    },
+export const _MathTransforms = {
+  /** The polyfills in the order they were added, including repeated selectors (several add 'math'). */
+  _pluginList: [],
+  /** The CSS of all the polyfills. */
+  _css: '',
+  /** @type {HTMLStyleElement | undefined} A <style> holding _css, made when first needed. */
+  _styleSheet: undefined,
 
-    getCSSStyleSheet: () => {const foo = _MathTransforms._createStyleSheet(_MathTransforms._css).cloneNode(true); 
-    return foo; },
-
-    transform: root => {
-      for (const plugin of _MathTransforms._pluginList) {
-        // find the matching elements..
-        // this is problematic since you could add some
-        let matches = Array.from(root.querySelectorAll(plugin.selector));
-
-        // Since these are in tree-order, if we process them in reverse order (child first)
-        // we should side-step the gnarliest of potential nesting issues
-        matches.reverse().forEach(el => {
-          let transformed = plugin.cb(el);
-          if (transformed && transformed !== el) {
-            el.parentElement.replaceChild(transformed, el);
-          }
-        });
-      }
-    },
-  
-    add: (selector, cb, css='') => {
-      _MathTransforms._pluginList.push({ selector, cb });
-      _MathTransforms._plugins.set(selector, cb);
-      _MathTransforms._css += css;
+  /**
+   * A new <style> element with the CSS of all the polyfills, to add to a page or a shadow root
+   * that has polyfilled MathML.
+   * @returns {HTMLStyleElement}
+   */
+  getCSSStyleSheet: () => {
+    if (!_MathTransforms._styleSheet || _MathTransforms._styleSheet.textContent !== _MathTransforms._css) {
+      _MathTransforms._styleSheet = document.createElement('style');
+      _MathTransforms._styleSheet.textContent = _MathTransforms._css;
     }
-  };
+    return /** @type {HTMLStyleElement} */ (_MathTransforms._styleSheet.cloneNode(true));
+  },
+
+  /**
+   * Runs every polyfill, in the order they were added, on the elements under root (and root
+   * itself) that match its selector.
+   * @param {Element | DocumentFragment} root
+   */
+  transform: root => {
+    for (const plugin of _MathTransforms._pluginList) {
+      const matches = Array.from(root.querySelectorAll(plugin.selector));
+      // querySelectorAll() never returns root itself. Include it, so that
+      // transform(mathElement) runs the handlers registered on 'math'
+      // (mstyle defaults, linebreaking) on that math element too.
+      if (root instanceof Element && root.matches(plugin.selector)) {
+        matches.unshift(root);
+      }
+
+      // Since these are in tree-order, if we process them in reverse order (child first)
+      // we should side-step the gnarliest of potential nesting issues
+      matches.reverse().forEach(el => {
+        const transformed = plugin.cb(el);
+        // parentNode, not parentElement: an element directly in a shadow root has no parent element.
+        if (transformed && transformed !== el && el.parentNode) {
+          el.parentNode.replaceChild(transformed, el);
+          if (el === root) {
+            root = transformed;     // later plugins work on the replacement
+          }
+        }
+      });
+    }
+  },
+
+  /**
+   * @param {string} selector the elements the polyfill transforms
+   * @param {(el: Element) => Element | void} cb transforms an element; it returns the element's
+   *     replacement, or the element itself (or nothing) to keep it
+   * @param {string} [css] CSS that the transformed elements need
+   */
+  add: (selector, cb, css = '') => {
+    _MathTransforms._pluginList.push({ selector, cb });
+    _MathTransforms._css += css;
+  }
+};
 
 
 /**
  * Same as cloneNode(true) except that shadow roots are copied
  * If you are using the transforms and you need to clone a node that potentially has a shadowRoot, use this so the shadowRoot is copied
- * As of November, 2020, Elementary Math and Linebreaking transforms are the only transforms that have shadowRoots. 
+ * As of November 2026, Elementary Math and Linebreaking transforms are the only transforms that have shadowRoots. 
  * @param {Element} el 
  * @param {Element} [clone] 
  * @returns {Element} -- the clone (only useful if function is called with one arg)

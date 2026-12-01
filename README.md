@@ -22,6 +22,7 @@ See [README in rollup](rollup/).
 * [bevelled/index.html](https://w3c.github.io/mathml-polyfills/bevelled/index.html) — `bevelled` attribute on `mfrac`
 * [elem-math/index.html](https://w3c.github.io/mathml-polyfills/elem-math/index.html) — elementary math (`mstack`, `mlongdiv`, etc.)
 * [href/index.html](https://w3c.github.io/mathml-polyfills/href/index.html) — `href` on MathML elements
+* [linebreaking/index.html](https://w3c.github.io/mathml-polyfills/linebreaking/index.html) — forced and automatic linebreaks and indentation, combined with other polyfills (loads `all-polyfills.js`)
 * [maction/index.html](https://w3c.github.io/mathml-polyfills/maction/index.html) — `maction` selection, toggle, and tooltip
 * [malign/index.html](https://w3c.github.io/mathml-polyfills/malign/index.html) — `maligngroup` / `malignmark` alignment inside `mtable` (before / after transform)
 * [mathvariant/index.html](https://w3c.github.io/mathml-polyfills/mathvariant/index.html) — `mathvariant` → Unicode math alphanumerics

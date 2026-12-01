@@ -9,68 +9,85 @@ var allpolyfillsbundle = (function (exports) {
 
   const MATHML_NS = "http://www.w3.org/1998/Math/MathML";
 
-  /*
-      A really basic implementation, this will be a module.
+  /**
+   * The registry of polyfills. Each polyfill calls add() with a selector and a function that
+   * transforms a matching element, and transform() runs them all on part of a page.
    */
-    const _MathTransforms = {
-      _plugins: new Map(),
-      // Registration order, including repeated selectors. `_plugins` keeps only the
-      // last callback for a selector, which is the wrong order for `math`: mstyle
-      // registers it first and linebreaking replaces the callback in that same
-      // early slot, so the line-breaking clone was taken before later polyfills ran.
-      _pluginList: [],
-      _css: '',
-      _createStyleSheet: str => {
-        if (str.length !== _MathTransforms.cssKey) {    // always true the first time because _MathTransforms.cssKey is undefined
-          _MathTransforms.cssKey = str.length;
-          const style = document.createElement ( 'style' );
-          style.textContent = str;
-          document.head.appendChild ( style );
-          _MathTransforms.styleSheet = style;      // cached stylesheet
-          document.head.removeChild ( style );
-        }
-        return _MathTransforms.styleSheet
-      },
+  const _MathTransforms = {
+    /** The polyfills in the order they were added, including repeated selectors (several add 'math'). */
+    _pluginList: [],
+    /** The CSS of all the polyfills. */
+    _css: '',
+    /** @type {HTMLStyleElement | undefined} A <style> holding _css, made when first needed. */
+    _styleSheet: undefined,
 
-      getCSSStyleSheet: () => {const foo = _MathTransforms._createStyleSheet(_MathTransforms._css).cloneNode(true); 
-      return foo; },
-
-      transform: root => {
-        for (const plugin of _MathTransforms._pluginList) {
-          // find the matching elements..
-          // this is problematic since you could add some
-          let matches = Array.from(root.querySelectorAll(plugin.selector));
-
-          // Since these are in tree-order, if we process them in reverse order (child first)
-          // we should side-step the gnarliest of potential nesting issues
-          matches.reverse().forEach(el => {
-            let transformed = plugin.cb(el);
-            if (transformed && transformed !== el) {
-              el.parentElement.replaceChild(transformed, el);
-            }
-          });
-        }
-      },
-    
-      add: (selector, cb, css='') => {
-        _MathTransforms._pluginList.push({ selector, cb });
-        _MathTransforms._plugins.set(selector, cb);
-        _MathTransforms._css += css;
+    /**
+     * A new <style> element with the CSS of all the polyfills, to add to a page or a shadow root
+     * that has polyfilled MathML.
+     * @returns {HTMLStyleElement}
+     */
+    getCSSStyleSheet: () => {
+      if (!_MathTransforms._styleSheet || _MathTransforms._styleSheet.textContent !== _MathTransforms._css) {
+        _MathTransforms._styleSheet = document.createElement('style');
+        _MathTransforms._styleSheet.textContent = _MathTransforms._css;
       }
-    };
+      return /** @type {HTMLStyleElement} */ (_MathTransforms._styleSheet.cloneNode(true));
+    },
+
+    /**
+     * Runs every polyfill, in the order they were added, on the elements under root (and root
+     * itself) that match its selector.
+     * @param {Element | DocumentFragment} root
+     */
+    transform: root => {
+      for (const plugin of _MathTransforms._pluginList) {
+        const matches = Array.from(root.querySelectorAll(plugin.selector));
+        // querySelectorAll() never returns root itself. Include it, so that
+        // transform(mathElement) runs the handlers registered on 'math'
+        // (mstyle defaults, linebreaking) on that math element too.
+        if (root instanceof Element && root.matches(plugin.selector)) {
+          matches.unshift(root);
+        }
+
+        // Since these are in tree-order, if we process them in reverse order (child first)
+        // we should side-step the gnarliest of potential nesting issues
+        matches.reverse().forEach(el => {
+          const transformed = plugin.cb(el);
+          // parentNode, not parentElement: an element directly in a shadow root has no parent element.
+          if (transformed && transformed !== el && el.parentNode) {
+            el.parentNode.replaceChild(transformed, el);
+            if (el === root) {
+              root = transformed;     // later plugins work on the replacement
+            }
+          }
+        });
+      }
+    },
+
+    /**
+     * @param {string} selector the elements the polyfill transforms
+     * @param {(el: Element) => Element | void} cb transforms an element; it returns the element's
+     *     replacement, or the element itself (or nothing) to keep it
+     * @param {string} [css] CSS that the transformed elements need
+     */
+    add: (selector, cb, css = '') => {
+      _MathTransforms._pluginList.push({ selector, cb });
+      _MathTransforms._css += css;
+    }
+  };
 
 
   /**
    * Same as cloneNode(true) except that shadow roots are copied
    * If you are using the transforms and you need to clone a node that potentially has a shadowRoot, use this so the shadowRoot is copied
-   * As of November, 2020, Elementary Math and Linebreaking transforms are the only transforms that have shadowRoots. 
+   * As of November 2026, Elementary Math and Linebreaking transforms are the only transforms that have shadowRoots. 
    * @param {Element} el 
    * @param {Element} [clone] 
    * @returns {Element} -- the clone (only useful if function is called with one arg)
    */
   function cloneElementWithShadowRoot(el, clone) {
     if (clone === undefined) {
-        clone = el.cloneNode(true);
+        clone = /** @type {Element} */ (el.cloneNode(true));
     }
 
     // rather than clone each element and then the children, we're assuming cloning the whole tree is most efficient
@@ -627,7 +644,7 @@ var allpolyfillsbundle = (function (exports) {
    * @param {Element} el
    * @returns {boolean}
    */
-  function isMathMLElement$1(el) {
+  function isMathMLElement(el) {
     return el.namespaceURI === MATHML_NS;
   }
 
@@ -639,7 +656,7 @@ var allpolyfillsbundle = (function (exports) {
    */
   function mathChildren$1(el) {
     return [...el.children].filter((child) =>
-      isMathMLElement$1(child) && !child.hasAttribute(ERROR_ATTR)
+      isMathMLElement(child) && !child.hasAttribute(ERROR_ATTR)
     );
   }
 
@@ -666,7 +683,7 @@ var allpolyfillsbundle = (function (exports) {
   function nearestMactionOfType(node, type) {
     let el = node instanceof Element ? node : null;
     while (el) {
-      if (isMathMLElement$1(el) && el.localName === 'maction' && actionType(el) === type) {
+      if (isMathMLElement(el) && el.localName === 'maction' && actionType(el) === type) {
         return el;
       }
       el = el.parentElement;
@@ -698,7 +715,7 @@ var allpolyfillsbundle = (function (exports) {
    */
   function showOnly(el, shown) {
     for (const child of el.children) {
-      child.style.display = child === shown ? SHOWN : HIDDEN;
+      /** @type {MathMLElement} */ (child).style.display = child === shown ? SHOWN : HIDDEN;
     }
   }
 
@@ -862,7 +879,7 @@ var allpolyfillsbundle = (function (exports) {
     if (message) {
       const clone = cloneElementWithShadowRoot(message);
       // The live message is display:none. Drop that so the popup can show it.
-      clone.style.display = '';
+      /** @type {MathMLElement} */ (clone).style.display = '';
       math.appendChild(clone);
     }
     tip.appendChild(math);
@@ -909,7 +926,7 @@ var allpolyfillsbundle = (function (exports) {
   }
 
   /**
-   * @param {Element} el
+   * @param {MathMLElement} el
    * @param {string} type
    */
   function bindOnce(el, type) {
@@ -963,11 +980,11 @@ var allpolyfillsbundle = (function (exports) {
   }
 
   /**
-   * @param {Element} el
+   * @param {MathMLElement} el - Matched by the 'maction' selector.
    * @returns {Element}
    */
   const transformMaction = (el) => {
-    if (!isMathMLElement$1(el) || el.localName !== 'maction') return el;
+    if (!isMathMLElement(el) || el.localName !== 'maction') return el;
 
     const type = actionType(el);
     el.setAttribute('data-maction-polyfill', type);
@@ -1057,187 +1074,190 @@ maction[data-maction-polyfill="toggle"] {
 
   _MathTransforms.add('mglyph', transformMglyph);
 
+  // @ts-check
   /***
-   * Converts mfenced to the equivalent mrows.
+   * Converts mfenced to the equivalent mrows (MathML 4, 3.3.8):
+   * https://w3c.github.io/mathml/#presm_mfenced
    ***/
   /* -*- Mode: Java; tab-width: 4; indent-tabs-mode:nil; c-basic-offset: 4 -*- */
   /* vim: set ts=4 et sw=4 tw=80: */
   /* See the file ../LICENSE.txt for the LICENSE of this file. */
 
 
-  const namespaceURI = "http://www.w3.org/1998/Math/MathML";
+  /** Attributes that only mfenced has. All others (the presentation attributes, including dir) are copied to the mrow. */
+  const MFENCED_ONLY_ATTRIBUTES = ['open', 'close', 'separators'];
 
+  /**
+   * Trims and collapses whitespace as MathML does for the content of an mo.
+   * Whitespace means space, tab, newline and carriage return only:
+   * https://w3c.github.io/mathml/#fund_collapse
+   * @param {string} text
+   * @returns {string}
+   */
   function collapseWhiteSpace$1(text) {
-      // Collapse the whitespace as specified by the MathML specification.
-      // https://w3c.github.io/mathml/chapter2.html#fund.collapse
-      return text.replace(/^[\s]+|[\s]+$/g, '').replace(/[\s]+/g, ' ');
+      return text.replace(/^[ \t\n\r]+|[ \t\n\r]+$/g, '').replace(/[ \t\n\r]+/g, ' ');
   }
 
-  function newOperator(text, separator) {
-      // Create <mo fence="true">text</mo> or <mo separator="true">text</mo>.
-      let operator = document.createElementNS(namespaceURI, "mo");
-      operator.appendChild(document.createTextNode(text));
-      operator.setAttribute("fence", "true");
+  /**
+   * @param {string} text
+   * @param {'fence' | 'separator'} role
+   * @returns {Element} `<mo fence="true">text</mo>` or `<mo separator="true">text</mo>`
+   */
+  function newOperator(text, role) {
+      const operator = document.createElementNS(MATHML_NS, 'mo');
+      operator.textContent = text;
+      operator.setAttribute(role, 'true');
       return operator;
   }
 
-  function newMrow() {
-      // Create an empty <mrow>.
-      return document.createElementNS(namespaceURI, "mrow");
+  /**
+   * The value of `open` or `close`. A missing attribute gets the default; one that
+   * is present but empty (`open=""`) means no fence.
+   * @param {Element} mfenced
+   * @param {string} name
+   * @param {string} defaultValue
+   * @returns {string}
+   */
+  function getFence(mfenced, name, defaultValue) {
+      const value = mfenced.getAttribute(name);
+      return collapseWhiteSpace$1(value === null ? defaultValue : value);
   }
 
-  function getSeparatorList(text) {
-      // Split the separators attribute into a list of characters.
-      // We ignore whitespace and handle surrogate pairs.
-      if (text === null) {
-          return [","];
-      }
-      let separatorList = [];
-      for (let i = 0; i < text.length; i++) {
-          if (!/\s/g.test(text.charAt(i))) {
-              let c = text.charCodeAt(i);
-              if (c >= 0xD800 && c < 0xDC00 && i + 1 < text.length) {
-                  separatorList.push(text.substr(i, 2));
-                  i++;
-              } else {
-                  separatorList.push(text.charAt(i));
-              }
-          }
-      }
-      return separatorList;
+  /**
+   * The separator characters, ignoring whitespace. `Array.from()` splits by code
+   * point, so a character outside the BMP stays one separator.
+   * @param {string | null} separators - The `separators` attribute (default ",").
+   * @returns {string[]}
+   */
+  function getSeparators(separators) {
+      return Array.from(separators === null ? ',' : separators).filter(c => !/[ \t\n\r]/.test(c));
   }
 
-  function shouldCopyAttribute(attribute) {
-      // The <mfenced> and <mrow> elements have the same attributes except
-      // that dir is only accepted on <mrow> and open/close/separators are
-      // only accepted on <mfenced>.
-      // https://w3c.github.io/mathml/appendixa.html#parsing.rnc.pres
-      const excludedAttributes = ["dir", "open", "close", "separators"];
-      return attribute.namespaceURI || !excludedAttributes.includes(attribute.localName);
-  }
-
+  /**
+   * Returns an mrow equivalent to `mfenced`:
+   *   <mrow> <mo fence="true">open</mo>
+   *          <mrow> arg#1 <mo separator="true">sep#1</mo> ... arg#n </mrow>
+   *          <mo fence="true">close</mo> </mrow>
+   * The inner mrow is only used when there is more than one argument.
+   * An empty fence (open="" or close="") is left out rather than written as an
+   * empty mo: browsers give an empty mo operator spacing, which shows up as a gap.
+   * The arguments are moved, not copied, so they keep their event listeners and
+   * shadow roots (for example from maction and elementary math).
+   * @param {Element} mfenced
+   * @returns {Element}
+   */
   const expandFencedElement = (mfenced) => {
-      // Return an <mrow> element representing the expanded <mfenced>.
-      // https://w3c.github.io/mathml/chapter3.html#presm.mfenced
-      let outerMrow = newMrow();
-      outerMrow.appendChild(newOperator(collapseWhiteSpace$1(mfenced.getAttribute("open") || "(")));
-      if (mfenced.childElementCount === 1) {
-          outerMrow.appendChild(cloneElementWithShadowRoot(mfenced.firstElementChild));
-      } else if (mfenced.childElementCount > 1) {
-          let separatorList = getSeparatorList(mfenced.getAttribute("separators")),
-              innerMrow = newMrow(),
-              child = mfenced.firstElementChild;
-          while (child) {
-              innerMrow.appendChild(cloneElementWithShadowRoot(child));
-              child = child.nextElementSibling;
-              if (child && separatorList.length) {
-                  innerMrow.appendChild(newOperator(separatorList.length >  1 ? separatorList.shift() : separatorList[0]));
+      const mrow = document.createElementNS(MATHML_NS, 'mrow');
+      for (const attribute of mfenced.attributes) {
+          if (attribute.namespaceURI || !MFENCED_ONLY_ATTRIBUTES.includes(attribute.localName)) {
+              mrow.setAttributeNS(attribute.namespaceURI, attribute.name, attribute.value);
+          }
+      }
+
+      const open = getFence(mfenced, 'open', '(');
+      if (open) {
+          mrow.appendChild(newOperator(open, 'fence'));
+      }
+
+      const args = Array.from(mfenced.children);
+      if (args.length === 1) {
+          mrow.appendChild(args[0]);
+      } else if (args.length > 1) {
+          const separators = getSeparators(mfenced.getAttribute('separators'));
+          const inner = document.createElementNS(MATHML_NS, 'mrow');
+          args.forEach((arg, i) => {
+              if (i > 0 && separators.length > 0) {
+                  // Extra separators are ignored; if there are too few, the last one is repeated.
+                  inner.appendChild(newOperator(separators[Math.min(i - 1, separators.length - 1)], 'separator'));
               }
-          }
-          outerMrow.appendChild(innerMrow);
+              inner.appendChild(arg);
+          });
+          mrow.appendChild(inner);
       }
-      outerMrow.appendChild(newOperator(collapseWhiteSpace$1(mfenced.getAttribute("close") || ")")));
-      for (let i = 0; i < mfenced.attributes.length; i++) {
-          let attribute = mfenced.attributes[i];
-          if (shouldCopyAttribute(attribute)) {
-              outerMrow.setAttributeNS(attribute.namespaceURI, attribute.localName, attribute.value);
-          }
+
+      const close = getFence(mfenced, 'close', ')');
+      if (close) {
+          mrow.appendChild(newOperator(close, 'fence'));
       }
-      return outerMrow;
+      return mrow;
   };
 
   _MathTransforms.add('mfenced', expandFencedElement);
 
+  // @ts-check
   /***
-   * Ensures the first child of <semantics> is the presentation MathML fragment.
-   * If presentation is only inside <annotation-xml encoding="...">, its children
-   * are hoisted to become the first child(ren) of <semantics> (per MathML 4).
+   * Makes the first child of <semantics> presentation MathML, since that is the only child MathML
+   * Core displays (MathML 4, 6.5):
+   * https://w3c.github.io/mathml/#mixing_elements_semantics
+   *
+   * If the first child isn't presentation MathML (for example, it is Content MathML), the content
+   * of an <annotation-xml> with a presentation encoding is moved to the front. Failing that, the
+   * first presentation child is moved to the front.
    ***/
   /* -*- Mode: Java; tab-width: 4; indent-tabs-mode:nil; c-basic-offset: 4 -*- */
   /* vim: set ts=4 et sw=4 tw=80: */
   /* See the file ../LICENSE.txt for the LICENSE of this file. */
 
 
+  /** Presentation MathML element names (MathML 4, including legacy ones the polyfills handle). */
+  const PRESENTATION_ELEMENTS = new Set([
+      'mi', 'mn', 'mo', 'mtext', 'mspace', 'ms', 'mglyph',
+      'mrow', 'a', 'mfrac', 'msqrt', 'mroot', 'mstyle', 'merror', 'mpadded', 'mphantom',
+      'mfenced', 'menclose', 'msub', 'msup', 'msubsup', 'munder', 'mover', 'munderover',
+      'mmultiscripts', 'mtable', 'mlabeledtr', 'mtr', 'mtd', 'maligngroup', 'malignmark',
+      'mstack', 'mlongdiv', 'msgroup', 'msrow', 'mscarries', 'mscarry', 'msline',
+      'maction', 'semantics', 'none', 'mprescripts',
+  ]);
+
   /**
-   * @param {Element} el
+   * @param {Element | null} el
    * @returns {boolean}
    */
-  function isMathMLElement(el) {
-      return el.namespaceURI === MATHML_NS;
+  function isPresentationElement(el) {
+      return el !== null && el.namespaceURI === MATHML_NS && PRESENTATION_ELEMENTS.has(el.localName);
   }
 
   /**
+   * Whether an annotation-xml holds presentation MathML. The encoding is a media type, so it is
+   * compared case-insensitively and without parameters.
    * @param {Element} el
    * @returns {boolean}
    */
-  function isSemanticsAnnotation(el) {
-      if (!isMathMLElement(el)) return false;
-      const n = el.localName;
-      return n === 'annotation' || n === 'annotation-xml';
-  }
-
-  /**
-   * @param {string|null} encoding
-   * @returns {boolean}
-   */
-  function isPresentationAnnotationXmlEncoding(encoding) {
-      if (encoding == null) return false;
-      const base = encoding.trim().split(';')[0].trim().toLowerCase();
-      return (
-          base === 'application/mathml-presentation+xml' ||
-          base === 'mathml-presentation'
-      );
+  function isPresentationAnnotation(el) {
+      if (el.namespaceURI !== MATHML_NS || el.localName !== 'annotation-xml' || el.childElementCount === 0) {
+          return false;
+      }
+      const encoding = (el.getAttribute('encoding') || '').split(';')[0].trim().toLowerCase();
+      return encoding === 'application/mathml-presentation+xml' || encoding === 'mathml-presentation';
   }
 
   /**
    * @param {Element} semantics
+   * @returns {Element}
    */
-  const transformSemantics = (semantics) => {
-      if (semantics.localName !== 'semantics' || !isMathMLElement(semantics)) {
+  function transformSemantics(semantics) {
+      if (isPresentationElement(semantics.firstElementChild)) {
           return semantics;
       }
 
-      const first = semantics.firstElementChild;
-      if (first && isMathMLElement(first) && !isSemanticsAnnotation(first)) {
+      const annotation = Array.from(semantics.children).find(isPresentationAnnotation);
+      if (annotation) {
+          // Only the first child is displayed, so several elements are wrapped in one mrow.
+          const presentation = annotation.childElementCount > 1 ?
+              document.createElementNS(MATHML_NS, 'mrow') :
+              document.createDocumentFragment();
+          presentation.append(...annotation.childNodes);
+          semantics.insertBefore(presentation, semantics.firstChild);
+          annotation.remove();
           return semantics;
       }
 
-      /** @type {Element|null} */
-      let presentation_xml = null;
-      for (const el of semantics.children) {
-          if (!isMathMLElement(el) || el.localName !== 'annotation-xml') continue;
-          if (!isPresentationAnnotationXmlEncoding(el.getAttribute('encoding'))) {
-              continue;
-          }
-          if (el.hasChildNodes()) {
-              presentation_xml = el;
-              break;
-          }
-      }
-
-      if (presentation_xml) {
-          const frag = document.createDocumentFragment();
-          while (presentation_xml.firstChild) {
-              frag.appendChild(presentation_xml.firstChild);
-          }
-          semantics.insertBefore(frag, semantics.firstChild);
-          presentation_xml.remove();
-          return semantics;
-      }
-
-      /** @type {Element|null} */
-      let pres = null;
-      for (const el of semantics.children) {
-          if (!isMathMLElement(el) || isSemanticsAnnotation(el)) continue;
-          pres = el;
-          break;
-      }
-
-      if (pres) {
-          semantics.insertBefore(pres, semantics.firstChild);
+      const presentation = Array.from(semantics.children).find(isPresentationElement);
+      if (presentation) {
+          semantics.insertBefore(presentation, semantics.firstChild);
       }
       return semantics;
-  };
+  }
 
   _MathTransforms.add('math semantics', transformSemantics);
 
@@ -1725,644 +1745,373 @@ maction[data-maction-polyfill="toggle"] {
   _MathTransforms.add('math *[rspace*="mathspace"]', transformNamedspace);
   _MathTransforms.add('math *[lspace*="mathspace"]', transformNamedspace);
 
+  // @ts-check
   /***
-   * Handles all of the notation values on menclose mentioned in the spec.
-   * It does this via CSS, which is only fully supported in chrome/edge
-   * as of 06/25.
+   * Draws menclose (MathML 4, 3.3.9), which MathML Core doesn't include:
+   * https://w3c.github.io/mathml/#presm_menclose
+   *
+   * When the browser draws every notation an element asks for (Firefox and Safari draw most of them),
+   * the element is left alone. Otherwise it is replaced by an mrow whose padding makes room for the
+   * notations and whose background is SVG images that draw them. The images' coordinates are
+   * percentages of the mrow's size, so nothing has to be measured, and the drawing still fits if the
+   * size changes later. 'radical' becomes an msqrt.
+   *
+   * A background image can't inherit the text color or font size, so the polyfill reads them when it
+   * runs: a later change of color (on hover, for example) doesn't recolor the lines.
    ***/
   /* -*- Mode: Java; tab-width: 4; indent-tabs-mode:nil; c-basic-offset: 4 -*- */
   /* vim: set ts=4 et sw=4 tw=80: */
   /* See the file ../LICENSE.txt for the LICENSE of this file. */
 
 
+  /** Thickness of the lines in em. It and the paddings below are the values MathJax uses. */
+  const LINE = 0.067;
+  const HALF_LINE = LINE / 2;
 
-  /* most of these values are derived from what MathJax uses */
-  const MENCLOSE_CSS = `
-mrow.menclose {
-    display: inline-block;
-    text-align: left;
-    position: relative;
-}
+  /** For horizontal and vertical lines: line them up with the pixels, as CSS borders are, instead of blurring them. */
+  const CRISP = `shape-rendering='crispEdges'`;
 
-/* the following class names should be of the form 'menclose-[notation name]' */
-mrow.menclose-longdiv {
-    position: absolute;
-    top: 0;
-    bottom: 0.1em;
-    left: -0.4em;
-    width: 0.7em;
-    border: 0.067em solid;
-    transform: translateY(-0.067em);
-    border-radius: 70%;
-    clip-path: inset(0 0 0 0.4em);
-    box-sizing: border-box;
-}
+  // The sides of the box, drawn just inside it. A nested <svg> at x or y = 100% moves the origin to
+  // the right or bottom side, so that the line can be placed by its distance from that side.
+  const TOP = `<line x1='0' y1='${HALF_LINE}em' x2='100%' y2='${HALF_LINE}em' ${CRISP}/>`;
+  const BOTTOM = `<svg y='100%' overflow='visible'><line x1='0' y1='-${HALF_LINE}em' x2='100%' y2='-${HALF_LINE}em' ${CRISP}/></svg>`;
+  const LEFT = `<line x1='${HALF_LINE}em' y1='0' x2='${HALF_LINE}em' y2='100%' ${CRISP}/>`;
+  const RIGHT = `<svg x='100%' overflow='visible'><line x1='-${HALF_LINE}em' y1='0' x2='-${HALF_LINE}em' y2='100%' ${CRISP}/></svg>`;
 
-mrow.menclose-actuarial {
-    position: absolute;
-    display: inline-block;
-    top: 0;
-    bottom: 0;
-    right: 0;
-    left: 0;
-    border-top: 0.067em solid;
-    border-right: 0.067em solid;
-}
-
-mrow.menclose-phasorangle {
-    display: inline-block;
-    left: 0;
-    bottom: 0;
-    position: absolute;
-    border-top: 0.067em solid;
-    transform-origin: bottom left;
-}
-
-mrow.menclose-phasoranglertl {
-    display: inline-block;
-    right: 0;
-    bottom: 0;
-    position: absolute;
-    border-top: 0.067em solid;
-    transform-origin: bottom right;
-}
-
-mrow.menclose-box {
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    right: 0;
-    left: 0;
-    border: 0.067em solid;
-}
-
-mrow.menclose-roundedbox {
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    right: 0;
-    left: 0;
-    border: 0.067em solid;
-    border-radius: 0.267em;
-}
-
-mrow.menclose-circle {
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    right: 0;
-    left: 0;
-    border: 0.067em solid;
-    border-radius: 50%;
-}
-
-mrow.menclose-left {
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    right: 0;
-    left: 0;
-    border-left: 0.067em solid;
-}
-
-mrow.menclose-right {
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    right: 0;
-    left: 0;
-    border-right: 0.067em solid;
-}
-
-mrow.menclose-top {
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    right: 0;
-    left: 0;
-    border-top: 0.067em solid;
-}
-
-mrow.menclose-bottom {
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    right: 0;
-    left: 0;
-    border-bottom: 0.067em solid;
-}
-
-mrow.menclose-madruwb {
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    right: 0;
-    left: 0;
-    border-right: 0.067em solid;
-    border-bottom: 0.067em solid;
-}
-
-/*
- * Arrows and 'strikes' are composed of an 'menclose-arrow' wrapper and one, three or five children
- * Strikes just have class 'line'
- * Single-headed arrows have the children with classes 'line', 'rthead' (right top arrow head), and 'rbhead'
- * Double-headed arrows add lthead' (left top arrow head), and 'lbhead'
- */
-mrow.menclose-arrow {
-    position: absolute;
-    left: 0;
-    bottom: 50%;
-    height: 0;
-    width: 0;
-}
-
-mrow.menclose > mrow.menclose-arrow > * {
-    display: block;
-    position: absolute;
-    transform-origin: bottom;
-    border-left: 0.268em solid;
-    border-right: 0;
-    box-sizing: border-box;
+  /**
+   * The outline of a shape that fills the box, drawn just inside it: a line twice as thick, clipped
+   * to the shape.
+   * @param {string} id
+   * @param {string} shape an SVG element without its closing '/>', such as "ellipse cx='50%' …"
+   * @returns {string}
+   */
+  function inside(id, shape) {
+      return `<clipPath id='${id}'><${shape}/></clipPath><${shape} stroke-width='${2 * LINE}em' clip-path='url(#${id})'/>`;
   }
 
-mrow.menclose-arrow  > mrow.line{
-    left: 0;
-    top: -0.0335em;
-    right: 0.201em;
-    height: 0;
-    border-top: 0.067em solid;
-    border-left: 0;
-}
+  /**
+   * A length in em, rounded so that sums such as 0.2 + 0.0335 don't print as 0.23350000000000001.
+   * @param {number} amount
+   * @returns {string}
+   */
+  function em(amount) {
+      return `${+amount.toFixed(4)}em`;
+  }
 
-mrow.menclose-arrow > mrow.rthead {
-    transform: skewX(0.464rad);
-    right: 1px;
-    bottom: -1px;
-    border-bottom: 1px solid transparent;
-    border-top: 0.134em solid transparent;
-}
+  /**
+   * A line across the box between points given in percentages of its size (0, 50 or 100), with the
+   * ends at 0% and 100% moved `inset` em in from the sides. A coordinate can't be 100% minus a
+   * length, so the line is drawn `inset` further right and down (at 2 × inset instead of 0%) and a
+   * nested <svg> moves it back.
+   * @param {number} x1
+   * @param {number} y1
+   * @param {number} x2
+   * @param {number} y2
+   * @param {number} inset
+   * @returns {string}
+   */
+  function insetLine(x1, y1, x2, y2, inset) {
+      const dx = x1 === x2 ? 0 : inset;    // a vertical line stays where it is
+      const dy = y1 === y2 ? 0 : inset;
+      const at = (/** @type {number} */ percent, /** @type {number} */ shift) =>
+          percent === 0 && shift ? em(2 * shift) : `${percent}%`;
+      return `<svg x='${em(-dx)}' y='${em(-dy)}' overflow='visible'>` +
+          `<line x1='${at(x1, dx)}' y1='${at(y1, dy)}' x2='${at(x2, dx)}' y2='${at(y2, dy)}'` +
+          `${dx === 0 || dy === 0 ? ` ${CRISP}` : ''}/></svg>`;
+  }
 
-mrow.menclose-arrow > mrow.rbhead {
-    transform: skewX(-0.464rad);
-    transform-origin: top;
-    right: 1px;
-    top: -1px;
-    border-top: 1px solid transparent;
-    border-bottom: 0.134em solid transparent;
-}
+  /**
+   * A strike across the box. Its ends are on the middle of the lines of a box drawn with it, so that
+   * they don't stick out of the box's corners.
+   * @param {number} x1
+   * @param {number} y1
+   * @param {number} x2
+   * @param {number} y2
+   * @returns {string}
+   */
+  function strike(x1, y1, x2, y2) {
+      return insetLine(x1, y1, x2, y2, HALF_LINE);
+  }
 
-mrow.menclose-arrow > mrow.lthead {
-    transform: skewX(-0.464rad);
-    left: 0;
-    bottom: -1px;
-    border-left: 0;
-    border-right: 0.268em solid;
-    border-bottom: 1px solid transparent;
-    border-top: 0.134em solid transparent;
-}
+  /**
+   * Room around the box for arrowheads, in em. The SVG can't draw outside the mrow, so when there
+   * is an arrow, the mrow gets this much more padding and the other notations are drawn this far
+   * inside it. Arrows go between the corners (or the middles of the sides) of that smaller box, and
+   * their heads stick out past it, as in MathJax.
+   */
+  const ARROW_ROOM = 0.2;
 
-mrow.menclose-arrow > mrow.lbhead {
-    transform: skewX(0.464rad);
-    transform-origin: top;
-    left: 0;
-    top: -1px;
-    border-left: 0;
-    border-right: 0.268em solid;
-    border-top: 1px solid transparent;
-    border-bottom: 0.134em solid transparent;
-}
-`;
+  /** How far an arrow's ends are from the sides of the mrow: on the middle of the lines of a box. */
+  const ARROW_END = ARROW_ROOM + HALF_LINE;
 
+  /**
+   * How far the line of an arrow stops short of the arrowhead's point, in em. There the arrowhead is
+   * wider than the line, even with the line's square end.
+   */
+  const ARROW_GAP = 2 * LINE;
 
+  /**
+   * Half of an arrow: a line from one end (given in percentages of the box: 0, 50 or 100) to the
+   * middle of the box, with an arrowhead at that end if 'head'. Placing it in a nested <svg> whose
+   * origin is the side of the box nearest that end lets both points be single lengths.
+   *
+   * The arrowhead's point is exactly at the end. A gap at the start of the line's dash pattern stops
+   * the line before the point, inside the arrowhead, and the line has square ends so that the two
+   * halves of the arrow overlap in the middle instead of leaving a seam.
+   * @param {number} x
+   * @param {number} y
+   * @param {boolean} head
+   * @returns {string}
+   */
+  function halfArrow(x, y, head) {
+      // [the origin, the end, the middle of the box] on one axis
+      const axis = (/** @type {number} */ percent) =>
+          percent === 50 ? ['0', '50%', '50%'] :
+          percent === 0 ? ['0', em(ARROW_END), '50%'] : ['100%', em(-ARROW_END), '-50%'];
+      const [x0, x1, x2] = axis(x);
+      const [y0, y1, y2] = axis(y);
+      return `<svg x='${x0}' y='${y0}' overflow='visible'><line x1='${x1}' y1='${y1}' x2='${x2}' y2='${y2}'` +
+          (x === 50 || y === 50 ? ` ${CRISP}` : '') +
+          (head ? ` marker-start='url(#head)' stroke-linecap='square' stroke-dasharray='999em ${em(ARROW_GAP)}' stroke-dashoffset='999em'` : '') +
+          '/></svg>';
+  }
 
-  // Between BORDER_NOTATIONS, MENCLOSE_STYLE, and ARROW_INFO, all valid notation values should be listed
-  const BORDER_NOTATIONS = ['left', 'right', 'top', 'bottom', 'actuarial', 'madruwb'];
+  /**
+   * An arrow across the box, between points given in percentages of its size (0, 50 or 100).
+   * @param {number} x1
+   * @param {number} y1
+   * @param {number} x2
+   * @param {number} y2
+   * @param {number} arrowheads 1 (at the end) or 2 (at both ends)
+   * @returns {string}
+   */
+  function arrow(x1, y1, x2, y2, arrowheads) {
+      return halfArrow(x1, y1, arrowheads === 2) + halfArrow(x2, y2, true);
+  }
 
-  // All special paddings -- anything not listed has implied style "padding: 0.2em"
-  const MENCLOSE_STYLE = {
-    'longdiv': 'padding: 0.05em 0.2em 0.0em 0.433em; border-top: 0.067em solid;',  // top/bottom tweaked smaller than MathJax (was .267/0.2)
-    'actuarial': 'padding-top: 0.01em; padding-right: 0.1em;',
-    'radical': 'padding-top: 0.403em; padding-bottom: 0.112em; padding-left: 1.02em;',
-    'box': 'padding: 0.2em;',       // included because 'box' needs to be listed somewhere
-    'roundedbox': 'padding: 0.267em;',
-    'circle': 'padding: 0.267em;',
-    'phasorangle': 'border-bottom: 0.067em solid; padding: 0.2em 0.2em 0.0em 0.7em;',
-    'phasoranglertl': 'border-bottom: 0.067em solid; padding: 0.2em 0.7em 0.0em 0.2em;',
-    'madruwb': 'padding-bottom: 0.2em; padding-right: 0.2em;',
+  // An arrowhead 6 line thicknesses long and wide, with its point at the end of the line. It points
+  // away from the start of the line (from the middle of the box to the end of the arrow).
+  const ARROWHEAD = `<marker id='head' viewBox='0 0 10 10' refX='10' refY='5' markerWidth='6' markerHeight='6' ` +
+      `orient='auto-start-reverse'><path d='M0,0 L10,5 L0,10 z' fill='currentColor' stroke='none'/></marker>`;
+
+  // The curve of 'longdiv', 0.3em wide and as tall as the box. The viewBox stretches the path to
+  // fit; 'non-scaling-stroke' keeps the line from being stretched with it.
+  const LONGDIV_CURVE = `<svg width='0.3em' viewBox='0 0 10 10' preserveAspectRatio='none' overflow='visible'>` +
+      `<path d='M0,0 C13,3 13,7 0,10' vector-effect='non-scaling-stroke'/></svg>`;
+
+  /**
+   * The notations the polyfill draws: the SVG that draws each one, and the padding it needs around
+   * the content in em, as [top, right, bottom, left]. Without a padding, it is 0.2em on every side.
+   * @type {Record<string, {svg: string, padding?: number[]}>}
+   */
+  const NOTATIONS = {
+      longdiv: { svg: TOP + LONGDIV_CURVE, padding: [0.05 + LINE, 0.2, 0, 0.433] },
+      actuarial: { svg: TOP + RIGHT, padding: [0.01, 0.1, 0, 0] },
+      phasorangle: { svg: BOTTOM + `<line x1='0' y1='100%' x2='0.7em' y2='0'/>`, padding: [0.2, 0.2, LINE, 0.7] },
+      box: { svg: TOP + RIGHT + BOTTOM + LEFT },
+      roundedbox: { svg: inside('rounded', `rect width='100%' height='100%' rx='0.267em'`), padding: [0.267, 0.267, 0.267, 0.267] },
+      circle: { svg: inside('circle', `ellipse cx='50%' cy='50%' rx='50%' ry='50%'`), padding: [0.267, 0.267, 0.267, 0.267] },
+      left: { svg: LEFT },
+      right: { svg: RIGHT },
+      top: { svg: TOP },
+      bottom: { svg: BOTTOM },
+      madruwb: { svg: RIGHT + BOTTOM, padding: [0, 0.2, 0.2, 0] },
+      updiagonalstrike: { svg: strike(0, 100, 100, 0) },
+      downdiagonalstrike: { svg: strike(0, 0, 100, 100) },
+      verticalstrike: { svg: strike(50, 0, 50, 100) },
+      horizontalstrike: { svg: strike(0, 50, 100, 50) },
+      uparrow: { svg: arrow(50, 100, 50, 0, 1) },
+      downarrow: { svg: arrow(50, 0, 50, 100, 1) },
+      rightarrow: { svg: arrow(0, 50, 100, 50, 1) },
+      leftarrow: { svg: arrow(100, 50, 0, 50, 1) },
+      northeastarrow: { svg: arrow(0, 100, 100, 0, 1) },
+      southeastarrow: { svg: arrow(0, 0, 100, 100, 1) },
+      northwestarrow: { svg: arrow(100, 100, 0, 0, 1) },
+      southwestarrow: { svg: arrow(100, 0, 0, 100, 1) },
+      updownarrow: { svg: arrow(50, 100, 50, 0, 2) },
+      leftrightarrow: { svg: arrow(0, 50, 100, 50, 2) },
+      northeastsouthwestarrow: { svg: arrow(0, 100, 100, 0, 2) },
+      northwestsoutheastarrow: { svg: arrow(0, 0, 100, 100, 2) },
   };
 
-  /**
-   * The data for strike/arrow notations
-   *   [c, angle, double, remove]
-   */
-  const ARROW_INFO = {
-    'horizontalstrike':        [0,  0,           false, ['']],
-    'verticalstrike':          [0,  Math.PI / 2, false, ['']],
-    'updiagonalstrike':        [-1, 0,           false, ['']],
-    'downdiagonalstrike':      [ 1, 0,           false, ['']],
-    'uparrow':                 [0,  -Math.PI / 2,false, ['verticalstrike']],
-    'downarrow':               [0,  Math.PI / 2, false, ['verticalstrike']],
-    'rightarrow':              [0,  0,           false, ['horizontalstrike']],
-    'leftarrow':               [0,  Math.PI,     false, ['horizontalstrike']],
-    'updownarrow':             [0,  Math.PI / 2, true,  ['verticalstrike', 'uparrow', 'downarrow']],
-    'leftrightarrow':          [0,  0,           true,  ['horizontalstrike', 'leftarrow', 'rightarrow']],
-    'northeastarrow':          [-1, 0,           false, ['updiagonalstrike']],
-    'southeastarrow':          [ 1, 0,           false, ['downdiagonalstrike']],
-    'northwestarrow':          [ 1, Math.PI,     false, ['downdiagonalstrike']],
-    'southwestarrow':          [-1, Math.PI,     false, ['updiagonalstrike']],
-    'northeastsouthwestarrow': [-1, 0,           true,  ['updiagonalstrike', 'northeastarrow', 'southwestarrow']],
-    'northwestsoutheastarrow': [ 1, 0,           true,  ['downdiagonalstrike', 'northwestarrow', 'southeastarrow']]
-  };
-
-  // 'phasoranglertl' is an internal-only notation produced by the RTL handler in transformMEnclose,
-  // so it's excluded here to prevent author markup from triggering it directly.
-  const ALL_NOTATIONS = Array.from(
-    new Set(
-      BORDER_NOTATIONS.concat(
-        Object.keys(MENCLOSE_STYLE).filter(n => n !== 'phasoranglertl'),
-        Object.keys(ARROW_INFO)
-      )
-    )
-  );
-
-  /** Notations whose polyfill uses mrow.menclose-arrow and/or phasorangle transforms (needs working MathML CSS transforms). */
-  const TRANSFORM_HEAVY_NOTATIONS = new Set([
-    ...Object.keys(ARROW_INFO),
-    'phasorangle',
-    'phasoranglertl',
-  ]);
+  /** MathML 3 names for notations that MathML 4 renamed. */
+  const OLD_NAMES = new Map([['updiagonalarrow', 'northeastarrow']]);
 
   /**
-   * Shrink-wrap probe math so getBoundingClientRect reflects intrinsic content, not a full-line
-   * block box (display="block" on &lt;math&gt; was making width comparisons always tie).
-   * @param {string} mathInnerHtml inner XML of the &lt;math&gt; element
-   * @returns {{ width: number, height: number }}
+   * The notations in a notation attribute that the polyfill knows: lowercased (MathML 4 compares
+   * them ASCII case-insensitively), renamed from MathML 3, and without repeats. Renderers may
+   * ignore values they don't know.
+   * @param {string} notation
+   * @returns {string[]}
    */
-  function measureProbeMath(mathInnerHtml) {
-    const wrapper = document.createElement('div');
-    wrapper.setAttribute(
-      'style',
-      'position:fixed;left:0;top:0;visibility:hidden;pointer-events:none;display:inline-block;width:max-content;height:max-content;margin:0;padding:0;border:0;'
-    );
-    const math = document.createElementNS(MATHML_NS, 'math');
-    math.innerHTML = mathInnerHtml;
-    wrapper.appendChild(math);
-    document.body.appendChild(wrapper);
-    const rect = math.getBoundingClientRect();
-    const out = { width: rect.width, height: rect.height };
-    wrapper.remove();
-    return out;
+  function knownNotations(notation) {
+      const names = notation.toLowerCase().split(/[ \t\n\r]+/).map(name => OLD_NAMES.get(name) || name);
+      return [...new Set(names)].filter(name => name === 'radical' || Object.hasOwn(NOTATIONS, name));
   }
 
   /**
-   * Compare two probe sizes with a small tolerance for sub-pixel layout differences.
-   * @param {{ width: number, height: number }} a
-   * @param {{ width: number, height: number }} b
+   * The width and height of some MathML, laid out off screen.
+   * @param {string} mathml the content of a math element
+   * @returns {number[]}
+   */
+  function measure(mathml) {
+      const wrapper = document.createElement('div');
+      wrapper.style.cssText = 'position:fixed; left:0; top:0; visibility:hidden; width:max-content;';
+      const math = document.createElementNS(MATHML_NS, 'math');
+      math.innerHTML = mathml;
+      wrapper.appendChild(math);
+      document.body.appendChild(wrapper);
+      const { width, height } = math.getBoundingClientRect();
+      wrapper.remove();
+      return [width, height];
+  }
+
+  /**
+   * Whether two sizes are the same, allowing for rounding.
+   * @param {number[]} a
+   * @param {number[]} b
    * @returns {boolean}
    */
-  function probeRectsEqual(a, b) {
-    const e = 0.51;
-    return Math.abs(a.width - b.width) < e && Math.abs(a.height - b.height) < e;
+  function sameSize(a, b) {
+      return Math.abs(a[0] - b[0]) < 0.5 && Math.abs(a[1] - b[1]) < 0.5;
   }
 
-  /** Cached: true when a bordered &lt;mrow&gt; inside &lt;math&gt; grows layout (border/padding path). */
-  let mathmlCssLayoutSupportedCache;
-
-  /** Cached: true when CSS positioning (the arrow polyfill's central layout mechanism) actually works on MathML mrow. */
-  let mathmlArrowCssLayoutSupportedCache;
+  /** @type {boolean | undefined} */
+  let canStyleMathML;
 
   /**
-   * Probe whether **position: absolute** on a nested MathML &lt;mrow&gt; is honored by layout
-   * (not just by computed style). Computed-style probes for `transform` or `position` pass in
-   * Firefox even when MathML layout ignores those rules, so we measure the side effect:
-   * an absolutely-positioned child is removed from flow and stops contributing to its
-   * parent's intrinsic width. The arrow polyfill's CSS depends on that mechanism (every
-   * `mrow.menclose-arrow` and arrow-head child uses `position: absolute`); without it the
-   * arrow heads/lines stack inline as visible garbage.
+   * Whether CSS padding on an mrow takes up space. The polyfill can't draw anything without it.
    * @returns {boolean}
    */
-  function mathmlArrowCssLayoutSupported() {
-    if (mathmlArrowCssLayoutSupportedCache !== undefined) {
-      return mathmlArrowCssLayoutSupportedCache;
-    }
-    const outerCls = 'menclose-pos-probe-outer';
-    const absCls = 'menclose-pos-probe-abs';
-    const style = document.createElement('style');
-    style.textContent =
-      `mrow.${outerCls}{display:inline-block;position:relative;}` +
-      `mrow.${absCls}{position:absolute;top:0;left:0;}`;
-    document.head.appendChild(style);
-
-    const baseline = measureProbeMath(
-      `<mrow class="${outerCls}"><mtext>X</mtext></mrow>`
-    );
-    const withAbsChild = measureProbeMath(
-      `<mrow class="${outerCls}"><mtext>X</mtext><mrow class="${absCls}"><mtext>MMMMMMMM</mtext></mrow></mrow>`
-    );
-    style.remove();
-
-    // If position:absolute is honored, the wide MMMMMMMM child is taken out of flow and
-    // the outer width matches the baseline (just X). Allow a few px slack for sub-pixel
-    // rounding. If it is ignored, withAbsChild grows by ~MMMMMMMM width (tens of px).
-    mathmlArrowCssLayoutSupportedCache =
-      withAbsChild.width < baseline.width + 4;
-    return mathmlArrowCssLayoutSupportedCache;
-  }
-
-  /**
-   * Cached: true when CSS border (and by extension padding) on a MathML &lt;mrow&gt; affects layout.
-   * Prerequisite for the polyfill to render anything visible.
-   * @returns {boolean}
-   */
-  function mathmlBorderLayoutSupported() {
-    if (mathmlCssLayoutSupportedCache !== undefined) {
-      return mathmlCssLayoutSupportedCache;
-    }
-    const plain = measureProbeMath('<mrow><mi>x</mi></mrow>');
-    const bordered = measureProbeMath(
-      '<mrow style="border:8px solid"><mi>x</mi></mrow>'
-    );
-    mathmlCssLayoutSupportedCache =
-      bordered.width > plain.width + 1 || bordered.height > plain.height + 1;
-    return mathmlCssLayoutSupportedCache;
-  }
-
-  /**
-   * Decide whether to replace native {@code <menclose>} with the CSS-based polyfill for this
-   * {@code notation} attribute value. Returns false when MathML CSS layout is insufficient (e.g.
-   * Firefox arrow path) or when the UA already implements the requested notations natively.
-   * @param {string} notationAttrValue raw {@code notation} attribute (space-separated tokens)
-   * @returns {boolean} {@code true} if the polyfill should run; {@code false} to leave the element unchanged
-   */
-  function useMencloseTransform(notationAttrValue) {
-    if (!mathmlBorderLayoutSupported()) {
-      return false;
-    }
-
-    const rawTokens = notationAttrValue.trim().split(/\s+/).filter(Boolean);
-    if (
-      rawTokens.some((t) => TRANSFORM_HEAVY_NOTATIONS.has(t)) &&
-      !mathmlArrowCssLayoutSupported()
-    ) {
-      return false;
-    }
-
-    // Test if basic support of menclose (box should add padding vs bare mi)
-    const miProbe = measureProbeMath('<mi>x</mi>');
-    const boxProbe = measureProbeMath('<menclose notation="box"><mi>x</mi></menclose>');
-    if (probeRectsEqual(miProbe, boxProbe)) {
-      return true;    // doesn't have even basic support
-    }
-
-    // Could test all cases, but in practice it is phasorangle and arrows that are not implemented in Safari and Firefox
-    //  (actually there are also RTL dir problems, but hopefully they will fix those)
-    if (/arrow/.test(notationAttrValue)) {
-      const arrowProbe = measureProbeMath('<menclose notation="rightarrow"><mi>x</mi></menclose>');
-      if (probeRectsEqual(miProbe, arrowProbe)) {
-        return true;    // uses an arrow and not supported
+  function paddingWorks() {
+      if (canStyleMathML === undefined) {
+          canStyleMathML = !sameSize(measure('<mrow><mi>x</mi></mrow>'), measure('<mrow style="padding:8px"><mi>x</mi></mrow>'));
       }
-    }
-    if (/phasorangle/.test(notationAttrValue)) {
-      const phasorProbe = measureProbeMath('<menclose notation="phasorangle"><mi>x</mi></menclose>');
-      if (probeRectsEqual(miProbe, phasorProbe)) {
-        return true;    // uses a phasorangle and not supported
-      }
-    }
-    return false;   // looks like all the notations are supported.
+      return canStyleMathML;
   }
 
-  /**
-   * Deduplicate notation tokens and drop redundant ones (e.g. individual borders when {@code box}
-   * is present; strike tokens implied by a composite arrow notation per {@code ARROW_INFO}).
-   * @param {string[]} notationArray notation tokens from the element
-   * @returns {string[]} filtered list safe to iterate for drawing
-   */
-  function removeRedundantNotations(notationArray) {
-    // remove repeated names
-    notationArray = Array.from( new Set(notationArray) );
-
-    if (notationArray.includes('box')) {
-      // since all borders are drawn, remove the individual borders
-      notationArray = notationArray.filter( notation => !BORDER_NOTATIONS.includes(notation));
-    }
-
-    // some more drawing optimizations -- this time using ARROW_INFO
-    for (const [notation, values] of Object.entries(ARROW_INFO)) {
-      const removeArray = values[3];
-      const hasMeaningfulRemovals = removeArray.some((x) => x !== '');
-      if (hasMeaningfulRemovals && notationArray.includes(notation)) {
-        // if there is a 'remove' list and the entry key is a notation to draw...
-        notationArray = notationArray.filter(n => !removeArray.includes(n));
-      }
-    }
-    return notationArray;
-  }
+  /** Whether the browser draws a notation itself, for each notation tested so far. @type {Map<string, boolean>} */
+  const drawnNatively = new Map();
 
   /**
-   * Walk from {@code element} up to the enclosing {@code <math>} and return whether the nearest
-   * explicit {@code dir} is {@code ltr}. If no {@code dir} is found on that path, defaults to
-   * {@code true} (LTR).
-   * @param {Element} element starting node (e.g. a {@code menclose})
+   * Whether the browser draws a notation itself. A browser without menclose lays it out as an mrow,
+   * so a notation that adds no space around the content isn't drawn. Browsers that have menclose
+   * may not have the MathML 4 arrows or phasorangle, so those are tested separately; the strikes
+   * add no space even where they are drawn, so they are assumed to come with 'box'.
+   * @param {string} notation
    * @returns {boolean}
    */
-  function isDirLTR(element) {
-    let lookingForMathElement = true;
-    do {
-        if (element.hasAttribute('dir')) {
-            return element.getAttribute('dir') === 'ltr';
-        }
-        lookingForMathElement = (element.tagName !== 'math');
-        element = element.parentElement;
-    } while (lookingForMathElement);
-    return true;
+  function drawsNatively(notation) {
+      if (notation === 'radical') {
+          return false;   // the polyfill always uses msqrt (Firefox doesn't draw 'radical')
+      }
+      const test = notation.endsWith('arrow') ? 'rightarrow' : notation === 'phasorangle' ? 'phasorangle' : 'box';
+      let drawn = drawnNatively.get(test);
+      if (drawn === undefined) {
+          drawn = !sameSize(measure('<mi>x</mi>'), measure(`<menclose notation="${test}"><mi>x</mi></menclose>`));
+          drawnNatively.set(test, drawn);
+      }
+      return drawn;
   }
 
   /**
-   * Extra padding (in pixels) added around the menclose bounding box for arrow/strike layout,
-   * depending on whether rounded or circular borders need more clearance.
-   * @param {Element} el menclose element (used as font-size context for {@code em})
-   * @param {string[]} notationArray active notation tokens after filtering
-   * @returns {number} padding amount in CSS pixels
+   * An mrow with el's attributes (except notation) and children. The children are moved, not
+   * copied, so that event listeners other polyfills added to them (maction's, for example) still work.
+   * @param {Element} el
+   * @returns {Element}
    */
-  function padAmount(el, notationArray) {
-    let padding = '0.467em';
-    if (notationArray.includes('roundedbox') || notationArray.includes('circle')) {
-      padding = '0.601em';
-    }
-    return convertToPx(el, padding); 
-  }
-
-  /** Presentation attributes that belong only to <menclose>, not the replacement <mrow>. */
-  const MENCLOSE_ONLY_ATTR_NAMES = new Set(['notation']);
-
-  /**
-   * Copy presentation attributes from {@code <menclose>} onto the replacement {@code <mrow>},
-   * skipping {@code notation}; merge user {@code class} / {@code style} with the polyfill's
-   * {@code menclose} class and assembled inline styles.
-   * @param {Element} fromMenclose original menclose node
-   * @param {Element} toMrow replacement container mrow
-   * @param {string} computedStyle semicolon-separated CSS from {@link MENCLOSE_STYLE} assembly
-   * @returns {void}
-   */
-  function copyMencloseAttrsToReplacementMrow(fromMenclose, toMrow, computedStyle) {
-    for (const { name, value } of [...fromMenclose.attributes]) {
-      const lower = name.toLowerCase();
-      if (MENCLOSE_ONLY_ATTR_NAMES.has(lower)) continue;
-      if (lower === 'class' || lower === 'style') continue;
-      if (lower.startsWith('xmlns')) continue;
-      toMrow.setAttribute(name, value);
-    }
-    const userClasses = (fromMenclose.getAttribute('class') || '')
-      .trim()
-      .split(/\s+/)
-      .filter(Boolean);
-    toMrow.setAttribute('class', ['menclose', ...userClasses].join(' '));
-
-    const userStyle = fromMenclose.getAttribute('style');
-    const parts = [userStyle?.trim(), computedStyle?.trim()].filter(Boolean);
-    if (parts.length) {
-      toMrow.setAttribute('style', parts.join('; '));
-    }
-  }
-
-  /**
-   * Transform a {@code <menclose>} into an {@code <mrow class="menclose">} with nested absolutely
-   * positioned {@code mrow} children (borders, strikes, arrows, phasor angle) per the active
-   * notation list. If {@link useMencloseTransform} is false for this notation, returns {@code el}
-   * unchanged.
-   * @param {Element} el menclose element to replace
-   * @returns {Element} replacement {@code mrow} or the original {@code el}
-   */
-  const transformMEnclose = (el) => {
-    // Return an <mrow> element representing the menclose element (might have just one child).
-    // The idea comes from how MathJax handles menclose (details are a bit different)
-    // The basic idea is that each notation value is mapped to an absolutely positioned mrow
-    //   with unique classes for each notation value.
-    // These are all nested into an mrow that replaces the menclose. The first child of that mrow contains
-    //   the contents of the menclose.
-    // Subsequent mrows inherit their size from the parent so that their border is the right size.
-    // Exceptions are 'radical' and 'longdiv' notations.
-
-    let notationAttrValue = el.getAttribute('notation') || '';
-    if (!useMencloseTransform(notationAttrValue)) {
-      return el;
-    }
-
-    let notationArray = notationAttrValue.trim().split(/\s+/).filter(Boolean);
-
-    // get rid of unknown names
-    notationArray = notationArray.filter( notation => ALL_NOTATIONS.includes(notation) );
-
-    // if nothing, use the default
-    if (notationArray.length === 0) {
-      notationArray.push('longdiv');
-    }
-
-    // drawing optimizations
-    notationArray = removeRedundantNotations(notationArray);
-
-    // handle rtl -- affects only 'radical' (which relies on msqrt) and 'phasorangle'
-    // if rtl, we change phasorangle to phasoranglertl and use the css rule
-    if (notationArray.includes('phasorangle') && !isDirLTR(el)) {
-      const i = notationArray.indexOf('phasorangle');
-      notationArray[i] = 'phasoranglertl';
-    }
-
-    // create the mrow that contains the children of the menclose
-    const childrenMRow = document.createElementNS(MATHML_NS, 'mrow');
-    let child = el.firstElementChild;
-    while (child) {
-      childrenMRow.appendChild(cloneElementWithShadowRoot(child));
-      child = child.nextElementSibling;
-    }
-
-    // create the mrow container that represents the menclose
-    const mencloseMRow = document.createElementNS(MATHML_NS, 'mrow');
-    mencloseMRow.appendChild(childrenMRow);
-
-    // deal with the oddball value of radical (use msqrt)
-    if (notationArray.includes('radical')) {
-      const msqrt = document.createElementNS(MATHML_NS, 'msqrt');
-      msqrt.appendChild(mencloseMRow.firstElementChild);
-      mencloseMRow.appendChild(msqrt);
-      notationArray = notationArray.filter( notation => notation !== 'radical');
-    }
-
-    let mencloseStyle = '';
-    const padding = padAmount(el, notationArray);   // FIX: don't hardcode 2*(.2em + 0.0335em) -- get from MENCLOSE_STYLE
-    const rect = el.getBoundingClientRect();
-    const rectWidth = rect.width + padding;
-    const rectHeight = rect.height + padding;
-
-    // now draw lines and arrows around the box
-    notationArray.forEach(word => {
-      const wordMRow = document.createElementNS(MATHML_NS, 'mrow');
-      if (typeof ARROW_INFO[word] !== "undefined") {
-        const [c, angle, both, remove] = ARROW_INFO[word];
-        const isHorizontal = (angle === 0 || angle === Math.PI);
-        const rotate = (c === 0) ? angle : c * (Math.atan2(rectHeight, rectWidth) - angle);
-
-        // if 'word' is an arrow, the arrow heads stick out a pixel (CSS: 'right: -1px", etc), so height/width need to be reduced by a pixel
-        let adjustedWidth = rectWidth;
-        let adjustedHeight = rectHeight;
-        if (/arrow/.test(word)) {
-          adjustedWidth--;
-          adjustedHeight--;
-        }
-        const lineLength = (c === 0) ? (isHorizontal ? adjustedWidth : adjustedHeight) :
-                                       Math.sqrt(adjustedWidth * adjustedWidth + adjustedHeight * adjustedHeight);
-        wordMRow.style.width = `${lineLength}px`;
-        wordMRow.style.transform =
-            (rotate ? `rotate(${rotate}rad) ` : '') +
-            'translate(0.067em, 0.0em)';  // FIX: don't hardcode (0.067/2em) -- get from MENCLOSE_STYLE;
-        wordMRow.style.left = `${(adjustedWidth - lineLength) / 2}px`;
-
-        const line = document.createElementNS(MATHML_NS, 'mrow');
-        line.className = 'line';
-        wordMRow.appendChild(line);
-
-        if (/arrow/.test(word)) {
-          const rthead = document.createElementNS(MATHML_NS, 'mrow');
-          rthead.className = 'rthead';
-          wordMRow.appendChild(rthead);
-
-          const rbhead = document.createElementNS(MATHML_NS, 'mrow');
-          rbhead.className = 'rbhead';
-          wordMRow.appendChild(rbhead);
-
-          if (both) {     // add other arrowhead
-            const lthead = document.createElementNS(MATHML_NS, 'mrow');
-            lthead.className = 'lthead';
-            wordMRow.appendChild(lthead);
-
-            const lbhead = document.createElementNS(MATHML_NS, 'mrow');
-            lbhead.className = 'lbhead';
-            wordMRow.appendChild(lbhead);
+  function mrowFor(el) {
+      const mrow = document.createElementNS(MATHML_NS, 'mrow');
+      for (const attribute of el.attributes) {
+          if (attribute.localName !== 'notation') {
+              mrow.setAttributeNS(attribute.namespaceURI, attribute.name, attribute.value);
           }
-        }
-      } else if (word === 'phasorangle' || word === 'phasoranglertl') {
-        const phasorWidth = convertToPx(el, '.7em');
-        const phasorHeight = rect.height;
-        wordMRow.style.width = `${Math.sqrt(phasorWidth * phasorWidth + phasorHeight * phasorHeight)}px`;    // hypotenuse
-        wordMRow.style.transform = `rotate(${word === 'phasoranglertl' ? '' : '-'}${Math.atan(phasorHeight / phasorWidth)}rad) translateY(0.067em)`;
+      }
+      mrow.append(...el.childNodes);
+      return mrow;
+  }
+
+  /**
+   * The CSS that pads the mrow and draws the notations as its background.
+   * @param {string[]} notations notations other than 'radical'
+   * @param {CSSStyleDeclaration} style the computed style of the menclose
+   * @returns {string}
+   */
+  function drawingStyle(notations, style) {
+      const padding = [0, 0, 0, 0];
+      let shapes = '';
+      let arrows = '';
+      for (const notation of notations) {
+          let { svg, padding: notationPadding = [0.2, 0.2, 0.2, 0.2] } = NOTATIONS[notation];
+          // 'phasorangle' is the only notation that depends on the direction.
+          if (notation === 'phasorangle' && style.direction === 'rtl') {
+              svg = `<svg x='100%' overflow='visible'><g transform='scale(-1 1)'>${svg}</g></svg>`;
+              notationPadding = [notationPadding[0], notationPadding[3], notationPadding[2], notationPadding[1]];
+          }
+          notationPadding.forEach((amount, side) => { padding[side] = Math.max(padding[side], amount); });
+          if (notation.endsWith('arrow')) {
+              arrows += svg;
+          } else {
+              shapes += svg;
+          }
+      }
+      const room = arrows ? ARROW_ROOM : 0;
+      /** @type {string[][]} [image, position, size] for each background layer */
+      const layers = [];
+      const image = (/** @type {string} */ drawing) => 'url("data:image/svg+xml,' + encodeURIComponent(
+          `<svg xmlns='http://www.w3.org/2000/svg' color='${style.color}' font-size='${style.fontSize}' ` +
+          `fill='none' stroke='currentColor' stroke-width='${LINE}em'>${drawing}</svg>`) + '")';
+      if (shapes) {
+          layers.push([image(shapes), `${em(room)} ${em(room)}`, `calc(100% - ${em(2 * room)}) calc(100% - ${em(2 * room)})`]);
+      }
+      if (arrows) {
+          layers.push([image(`<defs>${ARROWHEAD}</defs>${arrows}`), '0 0', '100% 100%']);
+      }
+      // Longhands, so that a background color (from mathbackground, for example) is kept.
+      return `padding: ${padding.map(amount => em(amount + room)).join(' ')}; ` +
+          `background-image: ${layers.map(layer => layer[0]).join(', ')}; ` +
+          `background-position: ${layers.map(layer => layer[1]).join(', ')}; ` +
+          `background-size: ${layers.map(layer => layer[2]).join(', ')}; ` +
+          'background-repeat: no-repeat;';
+  }
+
+  /**
+   * @param {Element} el a menclose element
+   * @returns {Element} the mrow that replaces it, or el itself when the browser draws it
+   */
+  function transformMEnclose(el) {
+      const notations = knownNotations(el.getAttribute('notation') || '');
+
+      // MathML 4: with no notation (or none it knows), menclose draws nothing. MathML 3 drew
+      // 'longdiv', and a native implementation may still do that, so make it an mrow.
+      if (notations.length === 0) {
+          return mrowFor(el);
       }
 
-      let paddingStyle = MENCLOSE_STYLE[word] || '';
-      if (paddingStyle === '' && mencloseStyle.length === 0) {
-        paddingStyle = 'padding: 0.2em;';
+      if (notations.every(drawsNatively) || !paddingWorks()) {
+          // Give the browser the cleaned-up list, since it may compare names case-sensitively.
+          if (el.getAttribute('notation') !== notations.join(' ')) {
+              el.setAttribute('notation', notations.join(' '));
+          }
+          return el;
       }
-      if (!mencloseStyle.includes(paddingStyle)) {
-        mencloseStyle += paddingStyle;
+
+      const style = getComputedStyle(el);
+      const mrow = mrowFor(el);
+      if (notations.includes('radical')) {
+          const msqrt = document.createElementNS(MATHML_NS, 'msqrt');
+          msqrt.append(...mrow.childNodes);
+          mrow.appendChild(msqrt);
       }
-      wordMRow.className = `menclose-${typeof ARROW_INFO[word] !== "undefined" ? 'arrow' : word}`;
-      mencloseMRow.appendChild(wordMRow);
-    });
+      const drawn = notations.filter(notation => notation !== 'radical');
+      if (drawn.length > 0) {
+          const userStyle = mrow.getAttribute('style');
+          mrow.setAttribute('style', (userStyle ? userStyle.trim().replace(/;?$/, '; ') : '') + drawingStyle(drawn, style));
+      }
+      return mrow;
+  }
 
-    copyMencloseAttrsToReplacementMrow(el, mencloseMRow, mencloseStyle);
-    return mencloseMRow;
-  };
-
-  _MathTransforms.add('menclose', transformMEnclose, MENCLOSE_CSS);
+  _MathTransforms.add('menclose', transformMEnclose);
 
   /* -*- Mode: Java; tab-width: 4; indent-tabs-mode:nil; c-basic-offset: 4 -*- */
   /* vim: set ts=4 et sw=4 tw=80: */
@@ -2445,93 +2194,78 @@ mrow.menclose-arrow > mrow.lbhead {
 
   _MathTransforms.add('ms', transformMs);
 
+  // @ts-check
   /***
-   * Converts an element with a mathvariant attribute other than 'normal' into
-   * the same kind of element with the corresponding math-style character(s)
-   * and no mathvariant attribute. To test the algorithm against an explicit
-   * table, rename mathvariant.js to be mathvariantoriginal.js and rename
-   * mathvarianttest.js to be mathvariant.js
+   * Maps characters to the Unicode math alphanumeric characters for a math style.
+   * Used by mathvariant.js. It has no DOM code, so mathvarianttest.js can check it
+   * under Node: node mathvariant/mathvarianttest.js
    ***/
   /* -*- Mode: Java; tab-width: 4; indent-tabs-mode:nil; c-basic-offset: 4 -*- */
   /* vim: set ts=4 et sw=4 tw=80: */
 
+  /* See the file ../LICENSE.txt for the LICENSE of this file. */
 
-  const mathvariants = {
-      // MathML mathvariant values to TeX unicode-math names in unimath-symbols.pdf
-      // plus possible TeX names for Arabic math alphabets, roundhand, and chancery.
-      'normal': 'mup',
-      'bold': 'mbf',
-      'italic': 'mit',
-      'bold-italic': 'mbfit',
-      'double-struck': 'Bbb',
-      'bold-fraktur': 'mbffrak',
-      'script': 'mscr',
-      'bold-script': 'mbfscr',
-      'fraktur': 'mfrak',
-      'sans-serif': 'msans',
-      'bold-sans-serif': 'mbfsans',
-      'sans-serif-italic': 'mitsans',
-      'sans-serif-bold-italic': 'mbfitsans',
-      'monospace': 'mtt',
-      'isolated': 'misol',
-      'initial': 'minit',
-      'tailed': 'mtail',
-      'looped': 'mloop',
-      'stretched': 'mstrc',
-      'chancery': 'mchan',
-      'roundhand': 'mrhnd'
-  };
-
-  const convertMathvariant = (el) => {
-      // If the element el has a mathvariant attribute other than 'normal',
-      // replace the character(s) in el.textContent by the corresponding
-      // math-style characters and remove the attribute.
-      let mathVariant = el.getAttribute('mathvariant');
-      if (!mathVariant || mathVariant == 'normal')
-          return
-
-      let mathStyle = mathvariants[mathVariant];
-      if (!mathStyle)
-          return
-
-      let text = el.textContent;
-      let val = '';
-      let removeAttr = true;
-
-      for (let i = 0; i < text.length; i++) {
-          let ch = getMathAlphanumeric(text[i], mathStyle);
-          if (ch == text[i])                  // Math styled char not in Unicode
-              removeAttr = false;
-          val += ch;
-      }
-      el.textContent = val;
-      if (removeAttr)
-          el.removeAttribute('mathVariant');
-  };
+  /**
+   * MathML mathvariant values to TeX unicode-math names in unimath-symbols.pdf,
+   * plus possible TeX names for Arabic math alphabets, roundhand, and chancery.
+   * @type {Map<string, string>}
+   */
+  const MATHVARIANT_STYLES = new Map([
+      ['normal', 'mup'],
+      ['bold', 'mbf'],
+      ['italic', 'mit'],
+      ['bold-italic', 'mbfit'],
+      ['double-struck', 'Bbb'],
+      ['bold-fraktur', 'mbffrak'],
+      ['script', 'mscr'],
+      ['bold-script', 'mbfscr'],
+      ['fraktur', 'mfrak'],
+      ['sans-serif', 'msans'],
+      ['bold-sans-serif', 'mbfsans'],
+      ['sans-serif-italic', 'mitsans'],
+      ['sans-serif-bold-italic', 'mbfitsans'],
+      ['monospace', 'mtt'],
+      ['isolated', 'misol'],
+      ['initial', 'minit'],
+      ['tailed', 'mtail'],
+      ['looped', 'mloop'],
+      ['stretched', 'mstrc'],
+      ['chancery', 'mchan'],
+      ['roundhand', 'mrhnd'],
+  ]);
 
   const abjad = [0, 1, -1, 21, 22, 2, 7, 23, 3, 24, 19, 6, 14, 20, 17, 25, 8,
       26, 15, 27, -1, -1, -1, -1, -1, -1, 16, 18, 10, 11, 12, 13, 4, 5, -1, 9];
-  const dottedChars = '\u066E\u06BA\u06A1\u066F';
+  const dottedChars = 'ٮںڡٯ';
+  /** @type {Record<string, string>} */
   const letterlikeDoubleStruck = {'C':'ℂ','H':'ℍ','N':'ℕ','P':'ℙ','Q':'ℚ','R':'ℝ','Z':'ℤ'};
+  /** @type {Record<string, string>} */
   const letterlikeFraktur = {'C':'ℭ','H':'ℌ','I':'ℑ','R':'ℜ','Z':'ℨ'};
+  /** @type {Record<string, string>} */
   const letterlikeScript = {'B':'ℬ','E':'ℰ','F':'ℱ','H':'ℋ','I':'ℐ','L':'ℒ','M':'ℳ','R':'ℛ','e':'ℯ','g':'ℊ','o':'ℴ'};
   //                          minit       mtail       mstrc       mloop        Bbb
   const missingCharMask = [0xF5080169, 0x5569157B, 0xA1080869, 0xF0000000, 0xF0000000];
+  /** @type {Record<string, number>} */
   const offsetsGr = {'∂':51,'∇':25,'ϴ':17,'ϵ':52,'ϑ':53,'ϰ':54,'ϕ':55,'ϱ':56,'ϖ':57};
   const setsAr = ['misol', 'minit','mtail', 'mstrc', 'mloop', 'Bbb'];
   const setsDigit = ['mbf', 'Bbb', 'msans', 'mbfsans', 'mtt'];
   const setsEn = ['mbf', 'mit', 'mbfit', 'mscr', 'mbfscr', 'mfrak', 'Bbb', 'mbffrak', 'msans', 'mbfsans', 'mitsans', 'mbfitsans', 'mtt'];
   const setsGr = ['mbf', 'mit', 'mbfit', 'mbfsans', 'mbfitsans'];
 
+  /**
+   * Returns the Unicode math alphanumeric character corresponding to the
+   * unstyled character ch and the mathStyle. If no such math alphanumeric
+   * exists, returns ch. The Unicode math alphanumerics are divided into four
+   * categories (ASCII digits, ASCII letters, Greek letters, and Arabic
+   * letters) each of which contains math-style character sets with specific
+   * character counts, e.g., 10 for the digit sets. This leads to a simple
+   * encoding scheme (see the ASCII digits category) that's a bit complicated
+   * by exceptions in the letter categories.
+   * @param {string} ch - One character.
+   * @param {string} mathStyle - A value from {@link MATHVARIANT_STYLES}.
+   * @returns {string}
+   */
   function getMathAlphanumeric(ch, mathStyle) {
-      // Return the Unicode math alphanumeric character corresponding to the
-      // unstyled character ch and the mathStyle. If no such math alphanumeric
-      // exists, return ch. The Unicode math alphanumerics are divided into four
-      // categories (ASCII digits, ASCII letters, Greek letters, and Arabic
-      // letters) each of which contains math-style character sets with specific
-      // character counts, e.g., 10 for the digit sets. This leads to a simple
-      // encoding scheme (see the ASCII digits category) that's a bit complicated
-      // by exceptions in the letter categories.
       if (!mathStyle || mathStyle == 'mup')
           return ch                           // No change for upright
 
@@ -2550,42 +2284,42 @@ mrow.menclose-arrow > mrow.lbhead {
           // Set up roundhand and chancery script styles
           let varsel = '';
           if (mathStyle == 'mchan' || mathStyle == 'mrhnd') {
-              varsel = mathStyle == 'mchan' ? '\uFE00' : '\uFE01';
+              varsel = mathStyle == 'mchan' ? '︀' : '︁';
               mathStyle = 'mscr';
           }
-  		// Handle legacy Unicode Letterlike characters
-  		let chT = '';
-  		switch (mathStyle) {
-  			case 'mit':                     // Math italic
-  				if (ch == 'h')
-  					return 'ℎ'			    // Letterlike italic h
-  				break
-  			case 'mfrak':                   // Math fraktur
-  				chT = letterlikeFraktur[ch];
-  				break
-  			case 'mscr':                    // Math script
-  				chT = letterlikeScript[ch];
-  				break
-  			case 'Bbb':                     // Math blackboard bold (double-struck)
-  				chT = letterlikeDoubleStruck[ch];
-  				break
-  		}
+          // Handle legacy Unicode Letterlike characters
+          let chT = '';
+          switch (mathStyle) {
+              case 'mit':                     // Math italic
+                  if (ch == 'h')
+                      return 'ℎ'              // Letterlike italic h
+                  break
+              case 'mfrak':                   // Math fraktur
+                  chT = letterlikeFraktur[ch];
+                  break
+              case 'mscr':                    // Math script
+                  chT = letterlikeScript[ch];
+                  break
+              case 'Bbb':                     // Math blackboard bold (double-struck)
+                  chT = letterlikeDoubleStruck[ch];
+                  break
+          }
           if (chT)
               return chT + varsel
 
           n = setsEn.indexOf(mathStyle);       // Get set index
-  		if (n == -1)                        // mathStyle isn't in setsEn
-  			return ch
+          if (n == -1)                        // mathStyle isn't in setsEn
+              return ch
 
-  		code -= 0x41;                        // Compute char offset in set
-  		if (code > 26)
-  			code -= 6;						// No punct between lower & uppercase
+          code -= 0x41;                        // Compute char offset in set
+          if (code > 26)
+              code -= 6;                       // No punct between lower & uppercase
 
           return String.fromCodePoint(code + 52 * n + 0x1D400) + varsel
       }
 
       // Greek letters
-      if (ch >= '\u0391' && ch <= '\u03F5' || ch == '∂' || ch == '∇') {
+      if (ch >= 'Α' && ch <= 'ϵ' || ch == '∂' || ch == '∇') {
           if (mathStyle == 'mbf') {           // Math bold Greek special cases
               if (ch == 'Ϝ')
                   return '𝟊'                  // Digamma
@@ -2641,7 +2375,58 @@ mrow.menclose-arrow > mrow.lbhead {
       return String.fromCodePoint(32 * n + code + 0x1EE00)
   }
 
-  _MathTransforms.add('*[mathvariant]', convertMathvariant);
+  // @ts-check
+  /***
+   * Converts the text of a token element that has a mathvariant attribute other
+   * than 'normal' into the corresponding math-style characters, and removes the
+   * attribute when every character was converted. The character mapping is in
+   * math-alphanumerics.js; mathvarianttest.js checks it against an explicit table.
+   ***/
+  /* -*- Mode: Java; tab-width: 4; indent-tabs-mode:nil; c-basic-offset: 4 -*- */
+  /* vim: set ts=4 et sw=4 tw=80: */
+
+
+  /** MathML whitespace (MathML 4, 2.1.7): space, tab, newline, carriage return. */
+  const WHITESPACE = /^[ \t\n\r]$/;
+
+  /**
+   * Replaces the characters of `el`'s text by their math-style characters. Only text
+   * directly in `el` is changed; child elements, such as the img that the mglyph
+   * polyfill puts in a token, are left alone.
+   * @param {Element} el - A token element with a mathvariant attribute.
+   */
+  const convertMathvariant = (el) => {
+      // Enumerated attribute values are ASCII case-insensitive (MathML 4, 2.1.5.1).
+      const mathvariant = (el.getAttribute('mathvariant') || '').trim().toLowerCase();
+      const mathStyle = MATHVARIANT_STYLES.get(mathvariant);
+      if (!mathStyle || mathStyle == 'mup')
+          return
+
+      let allConverted = true;
+      for (const node of el.childNodes) {
+          if (node.nodeType !== Node.TEXT_NODE)
+              continue
+          const text = /** @type {Text} */ (node);
+          let converted = '';
+          for (const ch of text.data) {
+              const styled = getMathAlphanumeric(ch, mathStyle);
+              // Whitespace is trimmed from tokens, so it doesn't need a math style.
+              if (styled == ch && !WHITESPACE.test(ch))
+                  allConverted = false;        // No math-style character in Unicode
+              converted += styled;
+          }
+          text.data = converted;
+      }
+      if (allConverted)
+          el.removeAttribute('mathvariant');
+  };
+
+  // mathvariant is only converted on token elements. On mstyle and math it is an
+  // inherited default: the mstyle polyfill copies it onto the token elements inside.
+  // (Converting an mstyle's text would replace all of its child elements.)
+  const TOKEN_ELEMENTS_WITH_MATHVARIANT = 'mi[mathvariant], mn[mathvariant], mo[mathvariant], mtext[mathvariant], ms[mathvariant]';
+
+  _MathTransforms.add(TOKEN_ELEMENTS_WITH_MATHVARIANT, convertMathvariant);
 
   /***
    * Handles width/height/depth attributes with % values for mpadded
@@ -2881,7 +2666,8 @@ mrow.menclose-arrow > mrow.lbhead {
   }
 
   /**
-   * The 'decimal point' character for a node: nearest ancestor {@code mstyle[decimalpoint]}, else ".".
+   * The 'decimal point' character for a node, from the nearest {@code mstyle} or {@code math} ancestor that
+   * sets one: MathML 4's {@code decimalcharacter}, or MathML 3's {@code decimalpoint}. Else ".".
    * @param {Element} node
    * @returns {string}
    */
@@ -2889,9 +2675,10 @@ mrow.menclose-arrow > mrow.lbhead {
     /** @type {Element | null} */
     let el = node;
     while (el) {
-      if (el.namespaceURI === MATHML_NS && el.localName === 'mstyle') {
-        const dp = el.getAttribute('decimalpoint');
+      if (el.namespaceURI === MATHML_NS && (el.localName === 'mstyle' || el.localName === 'math')) {
+        const dp = el.getAttribute('decimalcharacter') || el.getAttribute('decimalpoint');
         if (dp) return dp;
+        if (el.localName === 'math') break;
       }
       el = el.parentElement;
     }
@@ -5422,9 +5209,6 @@ mrow.menclose-arrow > mrow.lbhead {
   /* See the file ../LICENSE.txt for the LICENSE of this file. */
 
 
-  /** Uppercase `tagName` for the `m-elem-math` custom element. */
-  const M_ELEM_MATH_TAG = 'M-ELEM-MATH';
-
   /** CSS for the grid container (`.elem-math`) and cells; concatenated into the global polyfill stylesheet. */
   const ELEM_MATH_CSS = `
 div.elem-math {
@@ -5462,7 +5246,6 @@ div.elem-math {
     position: absolute;
     top: 0;
     left: 0;
-    padding-top: 0em;
     width: 0.75em;
     border: 0.3ex solid;  /* match border bottom */
     transform: translate(0.48em, -0.15em);
@@ -5482,6 +5265,32 @@ div.elem-math {
     overflow: visible;
 }
 
+/* A digit with a carry beside it (location e, w, or a corner). The carry is positioned against the
+   digit, so it takes no width (MathML 4, 3.6.1.1) and can overflow its column. */
+.carry-beside {
+    position: relative;
+    display: inline-block;
+}
+.carry-beside > .carry {
+    position: absolute;
+    width: auto;
+    line-height: 1;
+    white-space: nowrap;
+}
+.carry-ne, .carry-e, .carry-se { left: 100%; }
+.carry-nw, .carry-w, .carry-sw { right: 100%; }
+.carry-ne, .carry-nw { bottom: 50%; }
+.carry-se, .carry-sw { top: 50%; }
+.carry-e, .carry-w { top: 50%; transform: translateY(-50%); }
+
+/* msline leftoverhang / rightoverhang: the line continued past the first or last underlined cell.
+   top: 100% puts it where the cell's border-bottom is. */
+.elem-math-overhang {
+    position: absolute;
+    top: 100%;
+    height: 0;
+}
+
 .hidden-digit {
     visibility: hidden;
 }
@@ -5490,9 +5299,9 @@ div.elem-math {
     position: relative;
     display: inline-block;
 }
-.crossout-horiz:before {
+.crossout-horiz::before {
     content: '';
-    border-bottom: .3ex solid black;
+    border-bottom: .3ex solid currentColor;
     width: 140%;
     position: absolute;
     right: -20%;
@@ -5501,7 +5310,7 @@ div.elem-math {
 
 .crossout-vert::before {
     content: '';
-    border-left: .3ex solid black;
+    border-left: .3ex solid currentColor;
     height: 100%;
     position: absolute;
     right: 35%;
@@ -5514,9 +5323,7 @@ div.elem-math {
     position: absolute;
     right: 0;
     top: 40%;
-}
-.crossout-up::before {
-    border-bottom: .2em solid black;
+    border-bottom: .2em solid currentColor;
     transform: skewY(-60deg);
 }
 
@@ -5526,9 +5333,7 @@ div.elem-math {
     position: absolute;
     right: 0;
     top: 40%;
-}
-.crossout-down::after {
-    border-bottom: .2em solid black;
+    border-bottom: .2em solid currentColor;
     transform: skewY(60deg);
 }
 `;
@@ -5547,9 +5352,40 @@ div.elem-math {
   /** `charspacing="loose"`. */
   const MSTACK_LOOSE = '.4em';
 
+  /** `mslinethickness` keywords. Any other value is used as a CSS length. */
+  const MSLINETHICKNESS = new Map([
+      ['thin', MSLINETHICKNESS_THIN],
+      ['medium', MSLINETHICKNESS_MEDIUM],
+      ['thick', MSLINETHICKNESS_THICK],
+  ]);
+
+  /** `charspacing` keywords. Any other value is used as a CSS length. */
+  const CHARSPACING = new Map([
+      ['tight', MSTACK_TIGHT],
+      ['medium', MSTACK_MEDIUM],
+      ['loose', MSTACK_LOOSE],
+  ]);
+
+  /** The `longdivstyle` values. */
+  const LONGDIV_STYLES = [
+      'lefttop', 'stackedrightright', 'mediumstackedrightright', 'shortstackedrightright', 'righttop',
+      'left/\\right', 'left)(right', ':right=right', 'stackedleftleft', 'stackedleftlinetop',
+  ];
+
   const NON_BREAKING_SPACE = '\u00A0';
   /** Hair space (U+200A); placeholder in padded / empty cells so columns and borders lay out consistently. */
   const NO_SPACE = '\u200A';
+
+  /**
+   * CSS for one border of a cell, for example `border-bottom: .35ex solid black;`.
+   * @param {'top' | 'right' | 'bottom' | 'left'} side
+   * @param {string} thickness
+   * @param {string} color
+   * @returns {string}
+   */
+  function border(side, thickness, color) {
+      return `border-${side}: ${thickness} solid ${color};`;
+  }
 
   /**
    * Inherited MathML attributes gathered from ancestor `mstyle` and `math` (first wins per name).
@@ -5562,19 +5398,19 @@ div.elem-math {
       constructor(el, previousAttrs) {
           this.attrs = {};
           if (!previousAttrs) {
-              while (el && el.tagName.toLowerCase() !== 'math') {
-                  if (el.tagName.toLowerCase() === 'mstyle') {
+              while (el && el.localName !== 'math') {
+                  if (el.localName === 'mstyle') {
                       this.addAttrs(el);
                   }
                   el = el.parentElement;
               }
-              if (el && el.tagName.toLowerCase() === 'math') {
+              if (el && el.localName === 'math') {
                   this.addAttrs(el);
               }
           } else {
               this.attrs = Object.assign({}, previousAttrs);
-              if (el.tagName.toLowerCase() === 'mstyle') {
-                  for (let attr of el.attributes) {
+              if (el.localName === 'mstyle') {
+                  for (const attr of el.attributes) {
                       this.attrs[attr.name] = attr.value;
                   }
               }
@@ -5586,14 +5422,16 @@ div.elem-math {
        * @param {Element} el
        */
       addAttrs(el) {
-          for (let attr of el.attributes) {
-              if (!this.attrs[attr.name]) {
+          for (const attr of el.attributes) {
+              if (!Object.hasOwn(this.attrs, attr.name)) {
                   this.attrs[attr.name] = attr.value;
               }
           }
       }
 
       /**
+       * The value of `name` on `el`, else the inherited value, else `defaultVal`.
+       * An inherited empty value counts as unset.
        * @param {Element} el
        * @param {string} name
        * @param {string} defaultVal
@@ -5603,8 +5441,33 @@ div.elem-math {
           if (el.hasAttribute(name)) {
               return el.getAttribute(name);
           }
-          return this.attrs[name] ? this.attrs[name] : defaultVal;
+          return this.attrs[name] || defaultVal;
       }
+  }
+
+  /**
+   * Part of an `msline` that continues past the first or last cell it underlines.
+   * @typedef {Object} Overhang
+   * @property {'left' | 'right'} side
+   * @property {string} length - CSS length (`leftoverhang` / `rightoverhang`).
+   * @property {string} thickness - CSS border width.
+   * @property {string} color
+   */
+
+  /**
+   * The overhangs of an `msline`: one for each side whose length isn't zero.
+   * @param {string} left - `leftoverhang`.
+   * @param {string} right - `rightoverhang`.
+   * @param {string} thickness
+   * @param {string} color
+   * @returns {Overhang[]}
+   */
+  function overhangs(left, right, thickness, color) {
+      /** @type {Overhang[]} */
+      const result = [];
+      if (parseFloat(left)) result.push({ side: 'left', length: left, thickness, color });
+      if (parseFloat(right)) result.push({ side: 'right', length: right, thickness, color });
+      return result;
   }
 
   /** Metadata for one `mscarry` merged into a digit cell. */
@@ -5612,7 +5475,7 @@ div.elem-math {
       /**
        * @param {string} location - `mscarry` `location` (e.g. `n`, `nw`, `s`).
        * @param {string} crossout - `crossout` token(s).
-       * @param {number} scriptsizemultiplier - Percent scale for carry glyph (e.g. 60).
+       * @param {number} scriptsizemultiplier - Size of the carry relative to the digits (e.g. 0.6).
        */
       constructor(location, crossout, scriptsizemultiplier) {
           this.location = location;
@@ -5632,24 +5495,94 @@ div.elem-math {
        */
       constructor(value, style, carry) {
           if (carry) {
-              if (typeof value !== "object") {
+              if (typeof value !== 'object') {
                   throw new Error("Elementary math mscarry isn't an 'object'");
               }
               this.data = document.createElement((carry.location === 'n' || carry.location === 's') ? 'div' : 'span');
-              this.data.appendChild(value);
+              // Copy so the source mscarry stays in the light DOM for MathCAT.
+              this.data.appendChild(isTokenLike(value) ? value.cloneNode(true) : mathCellContent(value));
               this.data.className = 'carry';
-              this.data.style.fontSize = Math.round(carry.scriptsizemultiplier).toString() + '%';
+              this.data.style.fontSize = `${Math.round(100 * carry.scriptsizemultiplier)}%`;
+              // The carry is drawn inside the cell of the digit it goes with, so it is marked on its own.
+              setSourceId(this.data, value.id);
+          } else if (typeof value === 'object') {
+              this.data = value;      // MathML that isn't a token (see mathCellContent)
           } else {
-              if (typeof value !== "string") {
-                  throw new Error("Elementary math mscarry isn't a 'string'");
-              }
               // `<none/>` in `msrow` yields `''`; empty text collapses line height and breaks row `border-bottom` alignment.
               this.data = document.createTextNode(value === '' ? NO_SPACE : value);
           }
           /** @type {Carry | undefined} */
           this.carry = carry;
           this.style = style || '';
+          /** CSS for a vertical rule on the cell's left or right side. Kept apart from `style` so spacer rows can repeat it. */
+          this.verticalRule = '';
+          /** Class names for the rendered cell (for example `separator`). */
+          this.classes = new Set();
+          /** Draw the curved bracket of `longdivstyle="lefttop"` in this cell. */
+          this.curvedLine = false;
+          /**
+           * Set for a cell that draws a run of characters across the rest of its row without
+           * setting those columns' widths (see {@link trailingCell}).
+           * @type {TableCell[] | null}
+           */
+          this.inlineCells = null;
+          /** @type {Overhang[]} Parts of an msline that stick out past this cell. */
+          this.overhangs = [];
+          /** `id` of the MathML element this cell draws ('' if none). See {@link setSourceId}. */
+          this.sourceId = '';
+          /** Which character of that element the cell draws (1 is the first), or 0 for all of it. */
+          this.sourceOffset = 0;
       }
+
+      /**
+       * Records `el` as the MathML element that this cell draws.
+       * @param {Element} el
+       * @param {number} [offset=0] - The character of `el` that the cell draws (1 is the first), or 0 for all of it.
+       * @returns {TableCell} this cell
+       */
+      drawing(el, offset = 0) {
+          this.sourceId = el.id;
+          this.sourceOffset = offset;
+          return this;
+      }
+
+      /**
+       * Draws a vertical rule (part of a long division bracket) on one side of the cell.
+       * @param {'left' | 'right'} side
+       * @param {string} color
+       */
+      addVerticalRule(side, color) {
+          this.verticalRule += border(side, MSLINETHICKNESS_MEDIUM, color);
+      }
+  }
+
+  /**
+   * Marks a drawn element with the `id` of the MathML element it draws, as `data-source-id`, and,
+   * when it draws one character of that element (a digit of a number), which one as `data-nav-offset`
+   * (1 is the first). The drawing is in a shadow root and numbers are split into cells, so a page that
+   * wants to show where a MathML element is (for example, to highlight it while navigating, which
+   * MathCAT reports as an id and an offset) can't use the `id` itself: it looks for the elements whose
+   * `data-source-id` is that `id` (or a descendant's `id`) and, for an offset, whose `data-nav-offset` matches.
+   * @param {HTMLElement} el
+   * @param {string} id - Nothing is set if this is ''.
+   * @param {number} [offset=0] - Not set if this is 0.
+   */
+  function setSourceId(el, id, offset = 0) {
+      if (id) {
+          el.dataset.sourceId = id;
+          if (offset > 0) {
+              el.dataset.navOffset = String(offset);
+          }
+      }
+  }
+
+  /**
+   * `n` empty cells, for padding a row.
+   * @param {number} n
+   * @returns {TableCell[]}
+   */
+  function emptyCells(n) {
+      return Array.from({ length: n }, () => new TableCell(NO_SPACE));
   }
 
   /**
@@ -5657,60 +5590,89 @@ div.elem-math {
    */
   class TableRow {
       /**
-       * @param {TableCell[]} data - Cells left-to-right.
-       * @param {number} [digitsOnRight] - Cells right of decimal align point (includes `.`), for `stackalign="decimalpoint"`.
-       * @param {number} [shift] - `msgroup` / `position` shift; negative pads left and adjusts `nRight`.
+       * @param {TableCell[]} cells - Cells left to right.
+       * @param {number} [nRight=0] - Cells right of the row's alignment point (see {@link ElemMath#alignmentNRight}).
+       * @param {number} [shift=0] - `msgroup`/`position` shift in columns. Positive pads on the right, so the
+       *   row moves left; negative pads on the left and moves the alignment point with it, so the row moves right.
        */
-      constructor(data, digitsOnRight, shift) {
-          if (shift === 0) {
-              this.data = data; 
-          } else if (shift > 0) {
-              this.data = this.padOnRight(data, shift);
+      constructor(cells, nRight = 0, shift = 0) {
+          if (shift > 0) {
+              cells = this.padOnRight(cells, shift);
           } else if (shift < 0) {
-              this.data = this.padOnLeft(data, -shift);
-              digitsOnRight -= shift;
+              cells = this.padOnLeft(cells, -shift);
+              nRight -= shift;
           }
-          this.nRight = digitsOnRight;
+          this.data = cells;
+          this.nRight = nRight;
           this.shift = shift;
           this.style = '';
           /** Insert a spacer grid row after this one (e.g. after `msline` underline). */
           this.addSpacingAfterRow = false;
-          /** Carry merge hint: `1` first line, `-1` last line, `0` none. */
-          this.alignAt = 0;
+          /** @type {Overhang[]} Overhangs of a full-width underline; drawn at the row's first and last cells. */
+          this.overhangs = [];
+          /**
+           * A full-width `msline` under this row, drawn by {@link ElemMath#drawStackUnderlines} once the
+           * stack's columns are known.
+           * @type {{thickness: string, color: string, overhangs: Overhang[]} | null}
+           */
+          this.stackUnderline = null;
+      }
+
+      /**
+       * Records a full-width `msline` (no `length`) under this row. It spans the stack's columns, which
+       * for an `mlongdiv` are only the dividend's, not the divisor's or the bracket's; those are added
+       * later, so the line is drawn by {@link ElemMath#drawStackUnderlines} before then.
+       * @param {string} thickness - CSS border width.
+       * @param {string} color
+       * @param {Overhang[]} lineOverhangs
+       */
+      addStackUnderline(thickness, color, lineOverhangs) {
+          this.stackUnderline = { thickness, color, overhangs: lineOverhangs };
+          this.addSpacingAfterRow = true;
       }
 
       /**
        * Full-width `border-bottom` on this row (e.g. `msline` with default length).
+       * TODO: each cell's border is at the bottom of that cell, so a cell taller than the others in
+       * its row (an mfrac, say) puts its part of the line lower. The same goes for addUnderlineToCells.
        * @param {string} lineUnderThickness - CSS border width (e.g. `.35ex`).
        * @param {string} color - `mathcolor` / resolved color.
+       * @param {Overhang[]} [lineOverhangs]
        */
-      addUnderline(lineUnderThickness, color) {
-          this.style += `border-bottom: ${lineUnderThickness} solid ${color};`;
+      addUnderline(lineUnderThickness, color, lineOverhangs = []) {
+          this.style += border('bottom', lineUnderThickness, color);
+          this.overhangs.push(...lineOverhangs);
           this.addSpacingAfterRow = true;
       }
 
       /**
        * Underline a run of cells with `border-bottom` (finite `msline length`).
+       * The run ends `shift` cells left of the row's alignment point (a negative `shift` ends it right of the point).
+       * The row is padded if the run goes past either end of it.
        * @param {number} shift - Column index offset (`msline` / `position`).
        * @param {number} length - Number of cells to underline.
        * @param {string} thickness - CSS border width.
        * @param {string} color - Border color.
+       * @param {Overhang[]} [lineOverhangs]
        */
-      addUnderlineToCells(shift, length, thickness, color) {
-          let nLeftOfDecimalPoint = this.data.length - this.nRight;
-          let right = nLeftOfDecimalPoint - shift;
-          if (shift + length > nLeftOfDecimalPoint) {
-              this.data = this.padOnLeft(this.data, shift + length - nLeftOfDecimalPoint);
+      addUnderlineToCells(shift, length, thickness, color, lineOverhangs = []) {
+          const nLeftOfAlignPt = this.data.length - this.nRight;
+          let right = nLeftOfAlignPt - shift;
+          if (right < length) {
+              this.data = this.padOnLeft(this.data, length - right);
               right = length;
           }
-          if (shift < -this.nRight) {
-              this.data = this.padOnRight(this.data, this.nRight - shift);
-              this.nRight -= shift;
-              right = this.data.length;
+          if (right > this.data.length) {
+              const nExtra = right - this.data.length;
+              this.data = this.padOnRight(this.data, nExtra);
+              this.nRight += nExtra;
           }
 
           for (let i = right - length; i < right; i++) {
-              this.data[i].style += `border-bottom: ${thickness} solid ${color};`;
+              this.data[i].style += border('bottom', thickness, color);
+          }
+          for (const overhang of lineOverhangs) {
+              this.data[overhang.side === 'left' ? right - length : right - 1].overhangs.push(overhang);
           }
           this.addSpacingAfterRow = true;
       }
@@ -5721,55 +5683,211 @@ div.elem-math {
        * @returns {TableCell[]}
        */
       padOnLeft(arr, amount) {
-          let newCells = Array(amount);
-          for (let i = 0; i < amount; i++) {
-              newCells[i] = new TableCell(NO_SPACE);
-          }
-          return newCells.concat(arr);
+          return emptyCells(amount).concat(arr);
       }
-      
+
       /**
        * @param {TableCell[]} arr
        * @param {number} amount
        * @returns {TableCell[]}
        */
       padOnRight(arr, amount) {
-          let newCells = Array(amount);
-          for (let i = 0; i < amount; i++) {
-              newCells[i] = new TableCell(NO_SPACE);
-          }
-          return arr.concat(newCells);
-       }
+          return arr.concat(emptyCells(amount));
+      }
   }
 
 
   /**
-   * Expands one `mstack` or `mlongdiv` into a grid DOM. Rows are not stored on the instance; methods take {@link TableRow} arrays.
+   * One cell that draws `cells` in a row, for what follows the dividend on the first line of the
+   * one-line long division styles (`left/\right`, `left)(right`, `:right=right`). The cell spans
+   * the rest of the grid row, including a flexible column at the end, and CSS grid gives the width
+   * of an item that crosses a flexible column only to that column. So the columns under it are
+   * sized by the rows below (a comma there stays narrow), and the flexible column grows only
+   * when the run is wider than those columns.
+   * @param {TableCell[]} cells
+   * @returns {TableCell}
+   */
+  function trailingCell(cells) {
+      const cell = new TableCell(cells.map(c => c.data.textContent).join(''));
+      cell.inlineCells = cells;
+      return cell;
+  }
+
+  /** CSS class for each `crossout` value. */
+  const CROSSOUT_CLASSES = new Map([
+      ['updiagonalstrike', 'crossout-up'],
+      ['downdiagonalstrike', 'crossout-down'],
+      ['verticalstrike', 'crossout-vert'],
+      ['horizontalstrike', 'crossout-horiz'],
+  ]);
+
+  /** The `location` values for a carry beside its digit rather than above (`n`) or below (`s`) it. */
+  const CARRY_BESIDE_LOCATIONS = new Set(['ne', 'e', 'se', 'sw', 'w', 'nw']);
+
+  /**
+   * Wraps `cell`'s content in a span for each value in `crossouts`.
+   * @param {TableCell} cell
+   * @param {string} crossouts - Space-separated `crossout` values.
+   */
+  function addCrossouts(cell, crossouts) {
+      for (const crossout of crossouts.split(/\s+/)) {
+          if (crossout === 'none' || crossout === '') {
+              continue;
+          }
+          let className = CROSSOUT_CLASSES.get(crossout);
+          if (!className) {
+              console.warn(`Unknown mscarry crossout value '${crossout}'`);
+              className = 'crossout-up';
+          }
+          const span = document.createElement('span');
+          span.className = className;
+          span.appendChild(cell.data);
+          cell.data = span;
+      }
+  }
+
+  /**
+   * Whether `el` is drawn as text in a cell: a token, or an element (such as an `mscarry` or `mrow`)
+   * around a single token. Anything else (`msup`, `mfrac`, ...) is drawn as MathML.
+   * A wrapper with a `style` is drawn as MathML too: another polyfill may have drawn something with it
+   * (the menclose polyfill turns `<menclose notation="bottom">` into an `mrow` with the line as a
+   * background image), and MathML is only laid out as math inside a `math` element.
+   * @param {Element} el
+   * @returns {boolean}
+   */
+  function isTokenLike(el) {
+      return el.childElementCount === 0 ||
+             (el.childElementCount === 1 && ['mscarry', 'mrow', 'mstyle'].includes(el.localName) &&
+              !el.hasAttribute('style') && isTokenLike(el.children[0]));
+  }
+
+  /**
+   * A copy of `el` in its own `math` element. The grid is HTML, and MathML is only laid out as math
+   * inside a `math` element.
+   * @param {Element} el
+   * @returns {Element}
+   */
+  function mathCellContent(el) {
+      const math = document.createElementNS(MATHML_NS, 'math');
+      math.appendChild(cloneElementWithShadowRoot(el));
+      return math;
+  }
+
+  /**
+   * Puts the carry from `carryCell` (the cell above, from an `mscarries` row) into `cell` next to its digit.
+   * An empty cell gets a hidden 0 so the carry has a digit to sit beside.
+   * @param {TableCell} cell
+   * @param {TableCell} carryCell
+   */
+  function mergeCarry(cell, carryCell) {
+      let data = cell.data;
+      if (data.textContent === NO_SPACE) {
+          const span = document.createElement('span');
+          span.appendChild(data);
+          data.textContent = '0';
+          span.className = 'hidden-digit';
+          data = span;
+      }
+      if (cell.sourceId) {
+          // The cell now also holds the carry, so mark just the digit as drawing the cell's MathML.
+          const digit = document.createElement('span');
+          digit.appendChild(data);
+          setSourceId(digit, cell.sourceId, cell.sourceOffset);
+          cell.sourceId = '';
+          cell.sourceOffset = 0;
+          data = digit;
+      }
+      const location = carryCell.carry.location;
+      const merged = document.createElement('span');
+      if (!cell.carry) {
+          // An inline-table's baseline is its first line (the digit, above an 's' carry); an
+          // inline-block's is its last (the digit, below an 'n' carry). A carry merged into another
+          // carry (two mscarries in a row) stays inline, so the two still stack.
+          merged.style.display = location === 's' ? 'inline-table' : 'inline-block';
+      }
+      merged.appendChild(data);
+      const carry = /** @type {HTMLElement} */ (carryCell.data);
+      if (location === 'n') {
+          merged.prepend(carry);      // a div, so it is on its own line above the digit
+      } else if (location === 's') {
+          merged.appendChild(carry);  // a div, below the digit
+      } else if (CARRY_BESIDE_LOCATIONS.has(location)) {
+          // Positioned by CSS. Putting the carry in the line next to the digit doesn't work: the carry
+          // is a MathML element, and outside a math element Chrome lays it out as a block.
+          merged.className = 'carry-beside';
+          carry.classList.add(`carry-${location}`);
+          merged.appendChild(carry);
+      } else {
+          console.warn(`Unknown mscarry location '${location}'`);
+      }
+      cell.data = merged;
+  }
+
+  /**
+   * Expands one `mstack` or `mlongdiv` into a grid DOM. Methods take and return {@link TableRow} arrays; only the grid
+   * row of each row is kept on the instance (`gridRows`, for {@link alignStack}).
    */
   class ElemMath {
       /**
        * @param {Element} mstackOrLongDiv - `mstack` or `mlongdiv` element.
        */
-  	constructor(mstackOrLongDiv) {
+      constructor(mstackOrLongDiv) {
           this.stack = mstackOrLongDiv;
           this.attrs = new MathMLAttrs(mstackOrLongDiv);
 
-          this.stackAlign = this.getAttr(mstackOrLongDiv, 'stackalign', 'decimalpoint');
-          this.charAlign = this.getAttr(mstackOrLongDiv, 'charalign', 'right');
-          this.charSpacing = this.getAttr(mstackOrLongDiv, 'charspacing', 'medium');
-          if (this.charSpacing === 'loose') {
-              this.charSpacing = MSTACK_LOOSE;
-          } else if (this.charSpacing === 'medium') {
-              this.charSpacing = MSTACK_MEDIUM;
-          } else if (this.charSpacing === 'tight') {
-              this.charSpacing = MSTACK_TIGHT;
+          this.stackAlign = this.getKeyword(mstackOrLongDiv, 'stackalign', 'decimalpoint');
+          if (!['left', 'center', 'right', 'decimalpoint'].includes(this.stackAlign)) {
+              console.warn(`Unknown mstack stackalign attr value: "${this.stackAlign}"; using "decimalpoint"`);
+              this.stackAlign = 'decimalpoint';
+          }
+          this.charAlign = this.getKeyword(mstackOrLongDiv, 'charalign', 'right');
+          if (!['left', 'center', 'right'].includes(this.charAlign)) {
+              console.warn(`Unknown mstack charalign attr value: "${this.charAlign}"; using "right"`);
+              this.charAlign = 'right';
+          }
+          /** The `charspacing` value, or '' if none is given (see {@link ElemMath#charSpacing}). */
+          this.charSpacingAttr = this.getKeyword(mstackOrLongDiv, 'charspacing', '');
+          /** Set when a carry with content is at a corner of its digit (ne, se, sw, nw). */
+          this.hasCornerCarry = false;
+
+          this.longdivstyle = '';
+          if (mstackOrLongDiv.localName === 'mlongdiv') {
+              this.longdivstyle = this.getKeyword(mstackOrLongDiv, 'longdivstyle', 'lefttop');
+              if (!LONGDIV_STYLES.includes(this.longdivstyle)) {
+                  console.warn(`Unknown mlongdiv longdivstyle attr value: "${this.longdivstyle}"; using "lefttop"`);
+                  this.longdivstyle = 'lefttop';
+              }
           }
 
-          this.longdivstyle = mstackOrLongDiv.tagName === 'mstack' ? '' : this.getAttr(mstackOrLongDiv, 'longdivstyle', 'lefttop');
+          /**
+           * Decimal points and digit-group separators: ".", ",", and the stack's decimal character.
+           * They are laid out alike: no padding, and centered in their column.
+           */
+          this.separators = new Set(['.', ',', this.decimalCharacter(mstackOrLongDiv)]);
 
-          // FIX: todo -- not yet dealt with
-          /* `align` on mstack is not implemented (source reads typo `algin`). */
-          this.align = this.getAttr(mstackOrLongDiv,'algin', 'baseline');
+          /** The grid row of each row of the stack, set by {@link ElemMath#expandMStackElement}. @type {number[]} */
+          this.gridRows = [];
+      }
+
+      /**
+       * The decimal point character for `el`: MathML 4's `decimalcharacter`, else MathML 3's
+       * `decimalpoint`, else ".". Both are inherited from `mstyle` and `math`.
+       * @param {Element} el
+       * @returns {string}
+       */
+      decimalCharacter(el) {
+          return this.getAttr(el, 'decimalcharacter', '') || this.getAttr(el, 'decimalpoint', '.');
+      }
+
+      /**
+       * The cells for an `mn`, one per character, and how many of them are at or right of its decimal point.
+       * @param {Element} mn
+       * @returns {[TableCell[], number]}
+       */
+      numberCells(mn) {
+          const chars = Array.from(mn.textContent.trim());
+          const iDecimalPt = chars.indexOf(this.decimalCharacter(mn));
+          return [chars.map((c, i) => new TableCell(c).drawing(mn, i + 1)), iDecimalPt < 0 ? 0 : chars.length - iDecimalPt];
       }
 
       /**
@@ -5781,7 +5899,63 @@ div.elem-math {
       getAttr(el, name, defaultVal) {
           return this.attrs.getAttr(el, name, defaultVal);
       }
-      
+
+      /**
+       * The space between columns, as a CSS length. Without a `charspacing`, it is `medium`, or `loose`
+       * when a carry is at a corner of its digit: carries take no width, so with less room a corner
+       * carry runs into the next digit.
+       * @returns {string}
+       */
+      charSpacing() {
+          const value = this.charSpacingAttr || (this.hasCornerCarry ? 'loose' : 'medium');
+          return CHARSPACING.get(value) ?? value;
+      }
+
+      /**
+       * {@link ElemMath#getAttr} for an attribute whose values are keywords, which MathML 4 compares
+       * ASCII case-insensitively (2.1.5.1), so they are trimmed and lowercased.
+       * @param {Element} el
+       * @param {string} name
+       * @param {string} defaultVal
+       * @returns {string}
+       */
+      getKeyword(el, name, defaultVal) {
+          return this.getAttr(el, name, defaultVal).trim().replace(/[A-Z]/g, c => c.toLowerCase());
+      }
+
+      /**
+       * The number of a row's cells that are right of its alignment point (`TableRow.nRight`).
+       * Every `stackalign` value is handled as an alignment point inside each row, and
+       * {@link ElemMath#processShifts} lines those points up:
+       * - `decimalpoint`: the decimal point (or the implied one right of the first number) -- `nRightOfDecimalPt`
+       * - `right`: right of the last cell
+       * - `left`: left of the first cell
+       * - `center`: right of the middle cell (for an even count, the cell right of the middle)
+       * @param {number} nCells - Cells in the row before any `position`/`shift` padding.
+       * @param {number} nRightOfDecimalPt - Cells from the decimal point (inclusive) to the end of the row.
+       * @returns {number}
+       */
+      alignmentNRight(nCells, nRightOfDecimalPt) {
+          switch (this.stackAlign) {
+              case 'right':
+                  return 0;
+              case 'left':
+                  return nCells;
+              case 'center':
+                  return nCells === 0 ? 0 : nCells - (Math.floor(nCells / 2) + 1);
+              default:
+                  return nRightOfDecimalPt;
+          }
+      }
+
+      /**
+       * A row with one empty cell, used where a layout needs a row that the MathML doesn't have.
+       * @returns {TableRow}
+       */
+      emptyRow() {
+          return new TableRow([new TableCell(NO_SPACE)], this.alignmentNRight(1, 0), 0);
+      }
+
       /**
        * Appends `newRow`, or merges it into the previous row when that row is `mscarries`.
        * @param {TableRow[]} rows
@@ -5789,107 +5963,21 @@ div.elem-math {
        * @returns {void}
        */
       add(rows, newRow) {
-          /**
-           * @param {TableCell} cell
-           * @param {string} crossoutStyle - Space-separated `crossout` tokens.
-           * @returns {TableCell}
-           */
-          function addCrossoutToData(cell, crossoutStyle) {
-              const crossouts = crossoutStyle.split(' ');
-              let result = cell.data;
-              crossouts.forEach( function(crossout) {
-                  if (crossout === 'none' || crossout==='') {
-                      return;
-                  }
-                  let span = document.createElement("span");
-                  span.appendChild(result);
-
-                  switch (crossout) {
-                      case 'updiagonalstrike':
-                          span.className = 'crossout-up';
-                         break;
-                      case 'downdiagonalstrike':
-                          span.className = 'crossout-down';
-                          break;
-                      case 'verticalstrike':
-                          span.className = 'crossout-vert';
-                          break;
-                      case 'horizontalstrike':
-                          span.className = 'crossout-horiz';
-                          break;
-                      default:
-                          span.className = 'crossout-up';
-                          console.log(`Unknown crossout type '${crossoutStyle}`);
-                          break;               
-                  }
-                  result = span;
-              } );
-              cell.data = result;
-              return cell;
-          }
-          /**
-           * @param {TableCell} cell
-           * @param {TableCell} previousCell
-           * @returns {TableCell}
-           */
-          function mergeCarryAndData(cell, previousCell) {
-              let data = cell.data;
-              if (data.textContent === NO_SPACE) {
-                  let span = document.createElement('span');
-                  span.appendChild(data);
-                  data.textContent = '0';
-                  span.className = "hidden-digit";
-                  data = span;
-              }
-              let parent = document.createElement('span');
-              parent.appendChild(data);
-              switch (previousCell.carry.location) {
-                  case 'n':
-                  case 'w':
-                      parent.prepend(previousCell.data);
-                      break;
-                  case 'nw': {
-                      let newElement = document.createElement('sup');
-                      newElement.appendChild(previousCell.data);
-                      parent.prepend(newElement);
-                      break;
-                  }
-                  case 'ne': {
-                      let newElement = document.createElement('sup');
-                      newElement.appendChild(previousCell.data);
-                      parent.appendChild(newElement);
-                      break;
-                  }
-                  case 'e':
-                  case 's':
-                      parent.appendChild(previousCell.data);
-                      break;
-                  case 'se': {
-                      let newElement = document.createElement('sub');
-                      newElement.appendChild(previousCell.data);
-                      parent.appendChild(newElement);
-                      break;
-                  }
-                  case 'sw': {
-                      let newElement = document.createElement('sub');
-                      newElement.appendChild(previousCell.data);
-                      parent.prepend(newElement);
-                      break;
-                  }
-                  default:
-                      console.log(`Unknown crossout location '${previousCell.carry.location}`);
-                      break;
-              }
-              cell.data = parent;
-              return cell;
-          }
-
-          let previousRow = rows[rows.length - 1];
+          const previousRow = rows[rows.length - 1];
 
           if (rows.length === 0 ||
-              !previousRow.data.find( cell => cell.carry )) {
+              !previousRow.data.some(cell => cell.carry)) {
               rows.push(newRow);
               return;
+          }
+
+          if (this.stackAlign === 'left' || this.stackAlign === 'center') {
+              // For "decimalpoint" and "right", the last carry is just left of the alignment point of the row below.
+              // For "left" and "center", that point isn't at the right end of the row, so move the carries' point
+              // so that their right end lines up with the row's right end. As for the other values, that is the
+              // end of the row before its own `position` moved it.
+              const nShiftedRight = newRow.shift < 0 ? -newRow.shift : 0;
+              previousRow.nRight += newRow.nRight - nShiftedRight;
           }
 
           const extraToAddOnLeft = (newRow.data.length - newRow.nRight) - (previousRow.data.length - previousRow.nRight);
@@ -5915,12 +6003,10 @@ div.elem-math {
 
           for (let i=0; i < newRow.data.length; i++) {
               const prevCell = previousRow.data[i];
-              let cell = newRow.data[i];
+              const cell = newRow.data[i];
               if (prevCell.carry) {
-                  cell = addCrossoutToData(cell, prevCell.carry.crossout);
-                  cell = mergeCarryAndData(cell, prevCell);
-                  cell.alignAt = prevCell.carry.location === 's' ? 1 : -1;
-                  newRow.data[i] = cell; 
+                  addCrossouts(cell, prevCell.carry.crossout);
+                  mergeCarry(cell, prevCell);
               }
           }
           rows[rows.length - 1] = newRow;
@@ -5935,7 +6021,7 @@ div.elem-math {
        * @param {Element} msrow
        * @returns {[TableCell[], number]} Cells and `nRight` when `stackalign === 'decimalpoint'`.
        */
-      process_msrow(msrow) {
+      processMsrow(msrow) {
           let foundNumber = false;
           // After this, every later cell is at or to the right of the alignment point.
           let pastAlignPoint = false;
@@ -5944,58 +6030,60 @@ div.elem-math {
           let cells = [];
           for (let i=0; i<msrow.children.length; i++) {
               const child = msrow.children[i];
-              if (child.tagName.toLowerCase() === 'mn') {
-                  const text = child.textContent.trim();
-                  const chars = text.split('');
-                  cells = cells.concat( chars.map( c => new TableCell(c)) );
+              if (child.localName === 'mn') {
+                  const [numberCells, nAtOrRightOfDecimalPt] = this.numberCells(child);
+                  cells = cells.concat(numberCells);
                   if (pastAlignPoint) {
-                      nDigitsRightOfDecimalPt += chars.length;
-                  } else {
-                      const iDecimalPt = text.indexOf(this.getAttr(child, 'decimalpoint', '.'));
-                      if (iDecimalPt >= 0) {
-                          nDigitsRightOfDecimalPt += chars.length - iDecimalPt;
-                          pastAlignPoint = true;
-                      }
+                      nDigitsRightOfDecimalPt += numberCells.length;
+                  } else if (nAtOrRightOfDecimalPt > 0) {
+                      nDigitsRightOfDecimalPt += nAtOrRightOfDecimalPt;
+                      pastAlignPoint = true;
                   }
                   foundNumber = true;
               } else {
                   // everything should be in one column.
-                  // FIX: the child might be something complex -- textContent might be inappropriate
                   let text = child.textContent.trim();
                   if (text === '-') {
                       text = '\u2212';  // use proper minus sign
                   }
-                  cells.push( new TableCell(text) );
+                  cells.push( new TableCell(isTokenLike(child) ? text : mathCellContent(child)).drawing(child) );
                   // A decimal token, or anything after the number (such as "+"), starts the right side.
                   // Leading operators and `<none/>` stay to the left.
-                  if (pastAlignPoint || foundNumber || text === this.getAttr(child, 'decimalpoint', '.')) {
+                  if (pastAlignPoint || foundNumber || text === this.decimalCharacter(child)) {
                       nDigitsRightOfDecimalPt += 1;
                       pastAlignPoint = true;
                   }
               }
           }
-          return [cells, this.stackAlign !== 'decimalpoint' ? 0 : nDigitsRightOfDecimalPt];
+          return [cells, this.alignmentNRight(cells.length, nDigitsRightOfDecimalPt)];
       }
 
       /**
        * @param {Element} row - `mscarries` element.
        * @param {string} location - Default `mscarry` `location`.
        * @param {string} crossout - Default `mscarry` `crossout`.
-       * @param {number} scriptsizemultiplier - Percent (already scaled, e.g. 60).
+       * @param {number} scriptsizemultiplier - Size of the carries relative to the digits (e.g. 0.6).
        * @returns {TableCell[]}
        */
-      process_mscarries(row, location, crossout, scriptsizemultiplier) {
-          let cells = [];
+      processMscarries(row, location, crossout, scriptsizemultiplier) {
+          const cells = [];
           let child = row.children[0];
           while (child) {
-              let nextChild = child.nextElementSibling;
+              const nextChild = child.nextElementSibling;
               let cellLocation = location;
               let cellCrossout = crossout;
-              if (child.tagName.toLowerCase() === 'mscarry') {
-                  cellLocation = this.getAttr(child, 'location', 'n');
-                  cellCrossout = this.getAttr(child, 'crossout', 'none');
-                  // FIX: child could be any MathML construct -- currently only supporting a *leaf*
-                  // the text content of the parent will match that of the *leaf* child, so nothing to change here
+              if (child.localName === 'mscarry') {
+                  // An mscarry's own location and crossout override the ones it inherits from its
+                  // mscarries (which already include any from an mstyle).
+                  if (child.hasAttribute('location')) {
+                      cellLocation = this.getKeyword(child, 'location', location);
+                  }
+                  if (child.hasAttribute('crossout')) {
+                      cellCrossout = this.getKeyword(child, 'crossout', crossout);
+                  }
+              }
+              if (['ne', 'se', 'sw', 'nw'].includes(cellLocation) && child.textContent.trim() !== '') {
+                  this.hasCornerCarry = true;
               }
               cells.push( new TableCell(child, '', new Carry(cellLocation, cellCrossout, scriptsizemultiplier)) );
               child = nextChild;
@@ -6004,157 +6092,161 @@ div.elem-math {
       }
 
       /**
-       * Walks `node` children (`msgroup` applies `rowShift` to subsequent siblings).
+       * Adds the rows for `node`'s children to `rows`, starting at `firstChild`. Each child is
+       * shifted `rowShift` more columns than the one before it (an `msgroup`'s `shift`).
        * @param {Element} node - `mstack`, `mlongdiv`, or `msgroup`.
-       * @param {TableRow[]} rows
+       * @param {TableRow[]} rows - Changed in place.
        * @param {number} position - Base column offset from ancestor `msgroup`s.
        * @param {number} [rowShift=0] - Per-`msgroup` `shift`.
-       * @returns {TableRow[]}
+       * @param {number} [firstChild=0] - Index of the first child to process.
        */
-      processChildren(node, rows, position, rowShift) {
-          if (!node.children) {
-              return rows;
-          }
-          rowShift = rowShift || 0;
+      processChildren(node, rows, position, rowShift, firstChild = 0) {
+          rowShift = rowShift || 0;     // also turns NaN from a bad shift attribute into 0
 
-          for (let i= (node.tagName.toLowerCase() === 'mlongdiv' ? 2 : 0); i<node.children.length; i++) {
-              rows = this.processChild(node.children[i], rows, position);
+          for (let i = firstChild; i < node.children.length; i++) {
+              this.processChild(node.children[i], rows, position);
               position += rowShift;
           }
-          return rows;
       }
 
       /**
+       * Adds the rows for `child` to `rows`.
        * @param {Element} child
-       * @param {TableRow[]} rows
+       * @param {TableRow[]} rows - Changed in place.
        * @param {number} position
-       * @returns {TableRow[]}
        */
       processChild(child, rows, position) {
-          let shift = position + parseInt(this.getAttr(child, 'position', '0'));
-          switch (child.tagName.toLowerCase()) {
+          // A `position` (or msline `length`) that isn't a number counts as 0.
+          const shift = position + (parseInt(this.getAttr(child, 'position', '0')) || 0);
+          switch (child.localName) {
               case 'mn': {
-                  const chars = child.textContent.trim().split('');
-                  const iDecimalPt = child.textContent.trim().indexOf(this.getAttr(child, 'decimalpoint', '.'));
-                  const nDigitsRightOfDecimalPt = (this.stackAlign !== 'decimalpoint' || iDecimalPt < 0) ? 0 : chars.length - iDecimalPt;
-                  const cells = chars.map( c => new TableCell(c));
-                  this.add(rows, new TableRow(cells, nDigitsRightOfDecimalPt, shift) );
+                  const [cells, nAtOrRightOfDecimalPt] = this.numberCells(child);
+                  this.add(rows, new TableRow(cells, this.alignmentNRight(cells.length, nAtOrRightOfDecimalPt), shift) );
                   break;
               }
 
               case 'msgroup':
-                  rows = this.processChildren(child, rows, shift, parseInt(this.getAttr(child, 'shift', '0')));
+                  this.processChildren(child, rows, shift, parseInt(this.getAttr(child, 'shift', '0')));
                   break;
 
               case 'msline': {
-                  const length = parseInt(this.getAttr(child, 'length', '0'));
-                  let thickness = this.getAttr(child, 'mslinethickness', 'medium');
-                  if (thickness === 'medium') {
-                      thickness = MSLINETHICKNESS_MEDIUM;
-                  } else if (thickness === 'thin') {
-                      thickness = MSLINETHICKNESS_THIN;
-                  } else if (thickness === 'thick') {
-                      thickness = MSLINETHICKNESS_THICK;
-                  }
+                  const length = parseInt(this.getAttr(child, 'length', '0')) || 0;
+                  const thicknessAttr = this.getKeyword(child, 'mslinethickness', 'medium');
+                  const thickness = MSLINETHICKNESS.get(thicknessAttr) ?? thicknessAttr;
 
                   if (rows.length === 0) {
-                      this.add(rows, new TableRow([], 0, 0) );
+                      this.add(rows, new TableRow([]) );
                   }
                   const previousRow = rows[rows.length-1];
-                  const mathcolor = this.getAttr(child, 'mathcolor', 'black');
+                  // currentColor is the stack's color, which includes CSS and a mathcolor on the math.
+                  const mathcolor = this.getAttr(child, 'mathcolor', 'currentColor');
+                  const lineOverhangs = overhangs(this.getAttr(child, 'leftoverhang', '0').trim(),
+                                                  this.getAttr(child, 'rightoverhang', '0').trim(), thickness, mathcolor);
                   if (length === 0) {
-                      previousRow.addUnderline(thickness, mathcolor);
+                      previousRow.addStackUnderline(thickness, mathcolor, lineOverhangs);
                   } else {
-                      previousRow.addUnderlineToCells(shift, length, thickness, mathcolor);
+                      // The line is placed as if it were a number with `length` digits, so it has
+                      // the same alignment point a row of `length` cells would have.
+                      previousRow.addUnderlineToCells(shift - this.alignmentNRight(length, 0), length, thickness, mathcolor, lineOverhangs);
                   }
                   break;
               }
 
               case 'mscarries': {
-                  let location = this.getAttr(child, 'location', 'n');
-                  let crossout = this.getAttr(child, 'crossout', 'none');
-                  let scriptsizemultiplier = parseFloat(this.getAttr(child, 'scriptsizemultiplier', '0.6'));
-                  this.add(rows, new TableRow(this.process_mscarries(child, location, crossout, 100*scriptsizemultiplier), 0, shift) );
+                  const location = this.getKeyword(child, 'location', 'n');
+                  const crossout = this.getKeyword(child, 'crossout', 'none');
+                  const scriptsizemultiplier = parseFloat(this.getAttr(child, 'scriptsizemultiplier', '0.6'));
+                  this.add(rows, new TableRow(this.processMscarries(child, location, crossout, scriptsizemultiplier), 0, shift));
                   break;
               }
 
               case 'mstyle': {
                   const oldAttrs = this.attrs;
-                  this.attrs = new MathMLAttrs(child, oldAttrs);
-                  if (child.children.length === 1 && child.children[0].tagName.toLowerCase() === 'msline') {
-                      // FIX: not legal according to spec, but should be able to wrap msline in mstyle to change mathcolor
-                      // FIX:   spec should be fixed
+                  this.attrs = new MathMLAttrs(child, oldAttrs.attrs);
+                  if (child.children.length === 1 && child.children[0].localName === 'msline') {
+                      // The schema doesn't allow mstyle around msline, but it is the natural way to
+                      // change an msline's mathcolor, so it is supported.
                       this.processChild(child.children[0], rows, shift);
                   } else {
-                      let cells;
-                      let nDigitsRightOfDecimalPt;
-                      [cells, nDigitsRightOfDecimalPt] = this.process_msrow(child);
-                      this.add(rows, new TableRow(cells, nDigitsRightOfDecimalPt, shift) );
-                      this.attrs = oldAttrs;
+                      const [cells, nRight] = this.processMsrow(child);
+                      this.add(rows, new TableRow(cells, nRight, shift));
                   }
+                  // The mstyle's attributes apply only inside it, not to the rows after it.
+                  this.attrs = oldAttrs;
                   break;
               }
-                              
+
               default: {
                   let cells;
-                  let nDigitsRightOfDecimalPt = 0;
-
-                  if (child.tagName.toLowerCase() == 'msrow') {
-                      [cells, nDigitsRightOfDecimalPt] = this.process_msrow(child);                       
+                  let nRight;
+                  if (child.localName === 'msrow') {
+                      [cells, nRight] = this.processMsrow(child);
                   } else {
-                      // FIX: this isn't right for non-leaf cells
-                      // We are out of a MathML context inside of the table we are building, so we can't just stuff the MathML in it
-                      cells = [new TableCell(child.textContent.trim())];
+                      cells = [new TableCell(isTokenLike(child) ? child.textContent.trim() : mathCellContent(child)).drawing(child)];
+                      nRight = this.alignmentNRight(1, 0);
                   }
-                  this.add(rows, new TableRow(cells, nDigitsRightOfDecimalPt, shift) );  
+                  this.add(rows, new TableRow(cells, nRight, shift));
                   break;
               }
           }
-          return rows;
       }
 
       /**
-       * Pads every row to a common width per `stackalign`.
-       * @param {TableRow[]} rows
-       * @param {string} stackAlign
-       * @returns {TableRow[]}
+       * Pads every row to a common width so that the rows' alignment points line up.
+       * Each row's alignment point comes from `stackalign` (see {@link ElemMath#alignmentNRight}),
+       * so this works the same way for every `stackalign` value.
+       * @param {TableRow[]} rows - Changed in place.
        */
-      processShifts(rows, stackAlign) {
-          let maxLeftOfDecimalPt = 0;
-          let maxRightOfDecimalPt = 0;
+      processShifts(rows) {
+          let maxLeftOfAlignPt = 0;
+          let maxRightOfAlignPt = 0;
 
           for (const row of rows) {
-              if (stackAlign === 'decimalpoint') {
-                  maxLeftOfDecimalPt = Math.max(maxLeftOfDecimalPt, row.data.length - row.nRight);
-                  maxRightOfDecimalPt = Math.max(maxRightOfDecimalPt, row.nRight);               
-              } else {
-                  maxLeftOfDecimalPt = Math.max(maxLeftOfDecimalPt, row.data.length);
-              }
+              maxLeftOfAlignPt = Math.max(maxLeftOfAlignPt, row.data.length - row.nRight);
+              maxRightOfAlignPt = Math.max(maxRightOfAlignPt, row.nRight);
           }
 
           for (const row of rows) {
-              switch (stackAlign) {
-                  case 'decimalpoint':
-                      row.data = row.padOnLeft(row.data, maxLeftOfDecimalPt - (row.data.length - row.nRight));
-                      row.data = row.padOnRight(row.data, maxRightOfDecimalPt - row.nRight);
-                      row.nRight = maxRightOfDecimalPt;
-                      break;                
-                  case 'left':
-                      row.data = row.padOnRight(row.data, maxLeftOfDecimalPt - row.data.length);
-                      break;
-                  case 'center': {
-                      const padding = maxLeftOfDecimalPt - row.data.length;
-                      row.data = row.padOnRight(row.data, padding/2);
-                      row.data = row.padOnLeft(row.data, padding - padding/2);
-                      break;
-                  }
-                  case 'right':
-                      row.data = row.padOnLeft(row.data, maxLeftOfDecimalPt - row.data.length);
-                      break;
-                  default:
-                      console.log(`Unknown mstack stackalign attr value: "${stackAlign}"`);
-                      break;
+              row.data = row.padOnLeft(row.data, maxLeftOfAlignPt - (row.data.length - row.nRight));
+              row.data = row.padOnRight(row.data, maxRightOfAlignPt - row.nRight);
+              row.nRight = maxRightOfAlignPt;
+          }
+      }
+
+      /**
+       * Draws the full-width `msline`s ({@link TableRow#addStackUnderline}) under every cell their rows
+       * have now. Called once the stack's rows are lined up and before an `mlongdiv`'s divisor and
+       * result are attached, so the lines cover the stack's columns and no others.
+       * @param {TableRow[]} rows
+       */
+      drawStackUnderlines(rows) {
+          for (const row of rows) {
+              const line = row.stackUnderline;
+              if (!line || row.data.length === 0) {
+                  continue;
               }
+              for (const cell of row.data) {
+                  cell.style += border('bottom', line.thickness, line.color);
+              }
+              for (const overhang of line.overhangs) {
+                  row.data[overhang.side === 'left' ? 0 : row.data.length - 1].overhangs.push(overhang);
+              }
+              row.stackUnderline = null;
+          }
+      }
+
+      /**
+       * The rows for one child on its own (an `mlongdiv` divisor or result), or one empty row if there is no child.
+       * @param {Element | null} child
+       * @returns {TableRow[]}
+       */
+      rowsFor(child) {
+          /** @type {TableRow[]} */
+          const rows = [];
+          if (child) {
+              this.processChild(child, rows, 0);
+          } else {
+              rows.push(this.emptyRow());
           }
           return rows;
       }
@@ -6163,8 +6255,8 @@ div.elem-math {
        * Merges `mlongdiv` divisor/result rows and delimiters per `longdivstyle`.
        * @param {Element | null} divisor - First child of `mlongdiv` (may be null).
        * @param {Element | null} result - Second child.
-       * @param {TableRow[]} stackRows - Main stack body (from child 2 onward).
-       * @returns {TableRow[]}
+       * @param {TableRow[]} stackRows - Main stack body (from child 2 onward); its rows are changed.
+       * @returns {TableRow[]} The rows to draw. For some styles this is a new array that also holds the result row.
        */
       addOnLongDivParts(divisor, result, stackRows) {
           /**
@@ -6201,28 +6293,25 @@ div.elem-math {
                   }
               }
 
-              for (let i=0; i<nKeep; i++) {
-                  row.data.push( new TableCell(NO_SPACE) );
-              }
+              row.data.push(...emptyCells(nKeep));
 
               row.nRight -= nDeletedRight - nKeep;
               return row;
           }
 
-          const mathcolor = this.getAttr(this.stack, 'mathcolor', 'black');
+          const mathcolor = this.getAttr(this.stack, 'mathcolor', 'currentColor');
 
           if (stackRows.length == 0) {
-              stackRows.push( new TableRow( [new TableCell(NO_SPACE)], 0, 0 ) );
+              stackRows.push( this.emptyRow() );
           }
 
-          // FIX: this is broken for anything that is more than one row tall.
-          /** @type {TableRow[]} */
-          let divisorRows = divisor ? this.processChild(divisor, [], 0) : [new TableRow( [new TableCell(NO_SPACE)], 0, 0 )];
-          let divisorRow = divisorRows[0];        // FIX: currently can only handle one row
+          // TODO: a divisor or result taller than one row isn't supported; only its first row is used.
+          const divisorRows = this.rowsFor(divisor);
+          const divisorRow = divisorRows[0];
           let iLastDivisorDigit = divisorRow.data.length-1;
 
-          let resultRows = result ? this.processChild(result, [], 0) : [new TableRow( [new TableCell(NO_SPACE)], 0, 0 )];
-          let resultRow = resultRows[0];          // FIX: currently can only handle one row
+          const resultRows = this.rowsFor(result);
+          const resultRow = resultRows[0];
 
           switch (this.longdivstyle) {
               case 'left/\\right':
@@ -6230,42 +6319,19 @@ div.elem-math {
                   // Easy case -- everything goes on first line
                   const leftDelim = new TableCell( this.longdivstyle === 'left/\\right' ? '/' : ')' );
                   const rightDelim = new TableCell( this.longdivstyle === 'left/\\right' ? '\\' : '(' );
-                  if (stackRows.length === 0) {
-                      stackRows.push( new TableRow(
-                          divisorRow.data.concat(
-                              [leftDelim],
-                              new TableCell(NO_SPACE),
-                              [rightDelim],
-                              resultRows[0].data)
-                      ));
-                  } else {
-                      stackRows[0].data = divisorRow.data.concat(
-                          [leftDelim],
-                          removePaddingOnRight(stackRows[0], 0).data,
-                          [rightDelim],
-                          resultRows[0].data);
-                      stackRows[0].nRight += 1 + resultRows[0].data.length;
-                  }
+                  stackRows[0].data = divisorRow.data.concat(
+                      [leftDelim],
+                      removePaddingOnRight(stackRows[0], 0).data,
+                      [trailingCell([rightDelim].concat(resultRow.data))]);
+                  stackRows[0].nRight += 1;
                   break;
               }
 
               case ':right=right': {
                   // Easy case -- everything goes on first line
-                  if (stackRows.length === 0) {
-                      stackRows.push( new TableRow(
-                          [new TableCell(':')].concat(
-                              divisorRow.data,
-                              [new TableCell('=')],
-                              resultRow.data)
-                      ));
-                  } else {
-                      stackRows[0].data = removePaddingOnRight(stackRows[0], 0).data.concat(
-                          [new TableCell(':')],
-                          divisorRow.data,
-                          [new TableCell('=')],
-                          resultRow.data);
-                      stackRows[0].nRight += 2 + divisorRow.data.length + resultRow.data.length;
-                  }
+                  stackRows[0].data = removePaddingOnRight(stackRows[0], 0).data.concat(
+                      [trailingCell([new TableCell(':')].concat(divisorRow.data, [new TableCell('=')], resultRow.data))]);
+                  stackRows[0].nRight += 1;
                   break;
               }
 
@@ -6273,12 +6339,10 @@ div.elem-math {
               case 'mediumstackedrightright':
               case 'shortstackedrightright': {
                   // mstack on left, vertical line down right side of mstack; divisor to the right of that, horizontal line, then result underneath
-                  // FIX: this only works for *leaf* elements
                   // need to assure there are at least two rows in the stack (already made sure there is one)
                   if (stackRows.length == 1) {
-                      stackRows.push( new TableRow( [new TableCell(NO_SPACE)], 0, 0 ) );
-                      stackRows = this.processShifts(stackRows, this.stackAlign);
-
+                      stackRows.push( this.emptyRow() );
+                      this.processShifts(stackRows);
                   }
 
                   if (this.longdivstyle !== 'stackedrightright') {
@@ -6290,17 +6354,21 @@ div.elem-math {
                   }
                   const verticalLineLength = this.longdivstyle === 'shortstackedrightright' ? 1 :
                                              this.longdivstyle === 'mediumstackedrightright' ? 2 : stackRows.length;
-                  for (let i = 0; i < verticalLineLength; i++) {
-                      let newCell = new TableCell(NO_SPACE);                   
+                  // Rows 0 and 1 (which get the divisor and result) and every row the line runs down get
+                  // a cell for the line's column. It is right of the row's alignment point; if it were
+                  // counted on the left, processShifts would shift every other row one column right.
+                  for (let i = 0; i < Math.max(verticalLineLength, 2); i++) {
+                      const newCell = new TableCell(NO_SPACE);
                       if (i < verticalLineLength) {
-                          newCell.style += `border-right: ${MSLINETHICKNESS_MEDIUM} solid ${mathcolor};`;                    
+                          newCell.addVerticalRule('right', mathcolor);
                       }
                       stackRows[i].data.push(newCell);
-                  }       
+                      stackRows[i].nRight += 1;
+                  }
 
-                  // Add some padding on the left to the divisor and result to separate them from the line
-                  // FIX: unfortunately, this also adds space in the columns below for the non 'stackedrightright' cases.
-                  // FIX: maybe there are some games to be played with columnspans...
+                  // Add some padding on the left to the divisor and result to separate them from the line.
+                  // Only for stackedrightright: in the other styles the divisor and result share columns with
+                  // the stack, so the padding would widen those columns too. TODO: column spans might avoid that.
                   if (this.longdivstyle === 'stackedrightright') {
                       divisorRow.data[0].style += 'padding-left: 0.5em;';
                       resultRow.data[0].style += 'padding-left: 0.5em;';
@@ -6324,17 +6392,16 @@ div.elem-math {
                   // mstack on right, vertical line down left side of mstack; divisor to the left of that, horizontal line, then result underneath
                   // we need at least two stack elements for this layout
                   if (stackRows.length == 1) {
-                      stackRows.push( new TableRow( [new TableCell(NO_SPACE)], 0, 0 ) );
-                      stackRows = this.processShifts(stackRows, this.stackAlign);
+                      stackRows.push( this.emptyRow() );
+                      this.processShifts(stackRows);
                   }
 
-                  // FIX: this only works for *leaf* elements
                   // First, add a row of padding on left and put a line down the right side of them
                   for (let i = 0; i < stackRows.length; i++) {
-                      let newCell = new TableCell('');                   
-                      newCell.style += `border-left: ${MSLINETHICKNESS_MEDIUM} solid ${mathcolor};`;                    
+                      const newCell = new TableCell('');
+                      newCell.addVerticalRule('left', mathcolor);
                       stackRows[i].data.unshift(newCell);
-                  }       
+                  }
 
                   divisorRow.data[divisorRow.data.length-1].style += 'padding-right: 0.5em;';
                   resultRow.data[resultRow.data.length-1].style += 'padding-right: 0.5em;';
@@ -6354,160 +6421,98 @@ div.elem-math {
               case 'righttop': {
                   resultRow.addUnderline(MSLINETHICKNESS_MEDIUM, mathcolor);
                   resultRow.addSpacingAfterRow = false;
-                  let mergedRows = resultRows.concat(stackRows);
-                  stackRows = this.processShifts(mergedRows, this.stackAlign);
+                  stackRows = resultRows.concat(stackRows);
+                  this.processShifts(stackRows);
 
-                  divisorRow.data[0].style += `border-left: ${MSLINETHICKNESS_MEDIUM} solid ${mathcolor};`;
+                  divisorRow.data[0].addVerticalRule('left', mathcolor);
                   divisorRow.addUnderlineToCells(-divisorRow.nRight, divisorRow.data.length, MSLINETHICKNESS_MEDIUM, mathcolor);
                   stackRows[1].data = stackRows[1].data.concat(divisorRow.data);
                   stackRows[1].nRight += divisorRow.data.length;
                   break;
               }
-                  
-              case 'lefttop':
-              case 'stackedleftlinetop':
-              default: {
-                  // left top -- divisor to left of stack, result new row on top (part of stack and underlined)
-                  // FIX: this only works for *leaf* elements
 
-                  // First, put the result on top with a line underneath
-                  resultRow.addUnderlineToCells(-resultRow.nRight, Math.max(resultRow.data.length, stackRows[0].data.length), MSLINETHICKNESS_MEDIUM, mathcolor);
+              case 'lefttop':
+              case 'stackedleftlinetop': {
+                  // left top -- divisor to left of stack, result new row on top (part of stack and underlined)
+                  // First, put the result on top with a line underneath.
+                  // The line spans the result and the stack (whose rows processShifts already lined up).
+                  const nLineLeft = Math.max(resultRow.data.length - resultRow.nRight, stackRows[0].data.length - stackRows[0].nRight);
+                  const nLineRight = Math.max(resultRow.nRight, stackRows[0].nRight);
+                  resultRow.addUnderlineToCells(-nLineRight, nLineLeft + nLineRight, MSLINETHICKNESS_MEDIUM, mathcolor);
                   resultRow.addSpacingAfterRow = false;
-                  let mergedRows = resultRows.concat(stackRows);
-                  stackRows = this.processShifts(mergedRows, this.stackAlign);
+                  stackRows = resultRows.concat(stackRows);
+                  this.processShifts(stackRows);
 
                   if (this.longdivstyle === 'stackedleftlinetop') {
-                      divisorRow.data[divisorRow.data.length-1].style += `border-right: ${MSLINETHICKNESS_MEDIUM} solid ${mathcolor};`;
+                      divisorRow.data[divisorRow.data.length-1].addVerticalRule('right', mathcolor);
                       divisorRow.addUnderlineToCells(-divisorRow.nRight, divisorRow.data.length, MSLINETHICKNESS_MEDIUM, mathcolor);
                   } else {
                       divisorRow.data = divisorRow.padOnRight(divisorRow.data, 1);
                       iLastDivisorDigit += 1;
 
-                      divisorRow.data[iLastDivisorDigit].class = 'curved-line';
+                      divisorRow.data[iLastDivisorDigit].curvedLine = true;
                       divisorRow.data[iLastDivisorDigit].style = '';
                   }
                   stackRows[1].data = divisorRow.data.concat(stackRows[1].data);
                   break;
               }
           }
-          let answer = this.processShifts(stackRows, this.stackAlign);
+          this.processShifts(stackRows);
           if (this.longdivstyle === 'lefttop') {
-              stackRows[0].data[iLastDivisorDigit].style += `border-bottom: ${MSLINETHICKNESS_MEDIUM} solid ${mathcolor};`;
+              stackRows[0].data[iLastDivisorDigit].style += border('bottom', MSLINETHICKNESS_MEDIUM, mathcolor);
           }
-          return answer;
+          return stackRows;
       }
-  	
+
 
       /**
-       * Tags separator columns (`.`, `,`) and related cells so {@link ElemMath#expandMStackElement} can tighten padding.
+       * Marks commas and decimal points (class `separator`) and the cells next to them
+       * (`precedes-separator`, `follows-separator`) so {@link ElemMath#expandMStackElement} can
+       * drop the padding between them. A column that holds only separators and blank cells is a
+       * separator column, and all its cells are marked. The neighbor classes apply to whole
+       * columns, so a column has the same width in every row.
        * @param {TableRow[]} stackRows
-       * @returns {void}
        */
       shrinkSeparatorColumns(stackRows) {
-          if (stackRows.length === 0) {
-              return;
-          }
+          /** @param {string} text */
+          const isSeparator = (text) => this.separators.has(text);
 
-          /**
-           * @param {TableCell} cell
-           * @param {string} extras - Space-separated class names to merge onto `cell.class`.
-           */
-          const mergeClasses = (cell, extras) => {
-              const set = new Set((cell.class || '').trim().split(/\s+/).filter(Boolean));
-              for (const c of extras.trim().split(/\s+/)) {
-                  if (c) {
-                      set.add(c);
-                  }
-              }
-              cell.class = [...set].join(' ');
-          };
-
-          let separatorCols = new Set(Array(stackRows[0].data.length).keys());
-          let allEmptyCells = new Set(Array(stackRows[0].data.length).keys());
-          for (let row of stackRows) {
-              /** @type {TableCell[]} */
-              let cols = row.data;
-              for (let i=0; i < cols.length; i++) {
-                  let text = cols[i].data.textContent;
-                  if (text==='.' || text===',') {
-                      allEmptyCells.delete(i);
-                  } else if (text !== NO_SPACE) {
-                      separatorCols.delete(i);
-                      allEmptyCells.delete(i);
-                  }
-              }
-          }
-
-          allEmptyCells.forEach( i => separatorCols.delete(i));
-          
-          for (let iCol of separatorCols) {
-              stackRows.forEach( row => {
-                  mergeClasses(row.data[iCol], "separator");
-                  if (iCol > 0) {
-                      mergeClasses(row.data[iCol - 1], "precedes-separator");
-                  }
-              });
-          }
-
-          stackRows.forEach(row => {
-              for (let i = 0; i < row.data.length; i++) {
-                  const text = row.data[i].data.textContent;
-                  if (text === ',') {
-                      mergeClasses(row.data[i], 'separator separator-comma');
+          /** Columns whose cells precede or follow a separator. */
+          const precedes = new Set();
+          const follows = new Set();
+          for (const row of stackRows) {
+              row.data.forEach((cell, i) => {
+                  if (isSeparator(cell.data.textContent)) {
+                      cell.classes.add('separator');
                       if (i > 0) {
-                          mergeClasses(row.data[i - 1], 'precedes-separator');
+                          precedes.add(i - 1);
                       }
                       if (i + 1 < row.data.length) {
-                          mergeClasses(row.data[i + 1], 'follows-separator');
+                          follows.add(i + 1);
                       }
-                  } else if (text === '.') {
-                      mergeClasses(row.data[i], 'separator separator-decimal');
-                      if (i > 0) {
-                          mergeClasses(row.data[i - 1], 'precedes-separator');
-                      }
-                      if (i + 1 < row.data.length) {
-                          mergeClasses(row.data[i + 1], 'follows-separator');
-                      }
-                  }
-              }
-          });
-
-          /** Align column max-content when only some rows touch a comma (grid track sizing). */
-          const followsSepCols = new Set();
-          stackRows.forEach(row => {
-              for (let i = 0; i < row.data.length; i++) {
-                  const cls = row.data[i].class;
-                  if (cls && cls.split(/\s+/).includes('follows-separator')) {
-                      followsSepCols.add(i);
-                  }
-              }
-          });
-          for (const iCol of followsSepCols) {
-              stackRows.forEach(row => {
-                  if (iCol < row.data.length) {
-                      mergeClasses(row.data[iCol], 'follows-separator');
                   }
               });
           }
 
-          const precedesSepCols = new Set();
-          stackRows.forEach(row => {
-              for (let i = 0; i < row.data.length; i++) {
-                  const cls = row.data[i].class;
-                  if (cls && cls.split(/\s+/).includes('precedes-separator')) {
-                      precedesSepCols.add(i);
+          const nColumns = Math.max(0, ...stackRows.map(row => row.data.length));
+          for (let i = 0; i < nColumns; i++) {
+              // A trailing cell (see trailingCell) doesn't set column widths, so it doesn't count here.
+              const texts = stackRows.filter(row => i < row.data.length && !row.data[i].inlineCells)
+                  .map(row => row.data[i].data.textContent);
+              if (texts.some(isSeparator) && texts.every(text => isSeparator(text) || text === NO_SPACE)) {
+                  stackRows.forEach(row => row.data[i]?.classes.add('separator'));
+                  if (i > 0) {
+                      precedes.add(i - 1);
                   }
               }
-          });
-          for (const iCol of precedesSepCols) {
-              stackRows.forEach(row => {
-                  if (iCol < row.data.length) {
-                      mergeClasses(row.data[iCol], 'precedes-separator');
-                  }
-              });
+          }
+
+          for (const [columns, className] of [[precedes, 'precedes-separator'], [follows, 'follows-separator']]) {
+              for (const i of columns) {
+                  stackRows.forEach(row => row.data[i]?.classes.add(className));
+              }
           }
       }
-
 
       /**
        * Serializes the laid-out {@link TableRow} model into a grid container (HTML `div.elem-math`) and cell `div`s.
@@ -6515,45 +6520,63 @@ div.elem-math {
        * @returns {HTMLDivElement} Root element with class `elem-math`.
        */
       expandMStackElement(el) {
-          let numberRegEx = /[-+]?\d*\.?\d*/g;
-          const charSpacing = parseFloat(numberRegEx.exec(this.charSpacing)[0])/2.0 + this.charSpacing.slice(numberRegEx.lastIndex);
-          this.charSpacing.slice(numberRegEx.lastIndex);
+          // Each cell gets half the character spacing on each side. A function, because the spacing can
+          // depend on the carries, which are known only once the rows are made.
+          const charSpacing = () => `calc(${this.charSpacing()} / 2)`;
 
           /**
-           * Horizontal padding for digit cells; commas/decimals tightened here (not via stylesheet) so shadow/cascade cannot drop it.
-           * @param {TableCell} cellData
-           * @returns {{ boxStyle: string }}
+           * Padding and alignment for a cell. Separators get no horizontal padding, and neither do the
+           * sides of their neighbors that face them. This is set inline (not in the stylesheet) so the
+           * cascade in the shadow root can't drop it.
+           * @param {TableCell} cell
+           * @returns {string}
            */
-          const cellBoxStyle = (cellData) => {
-              const tokens = (cellData.class || '').trim().split(/\s+/).filter(Boolean);
-              const has = (/** @type {string} */ c) => tokens.includes(c);
-              if (has('curved-line')) {
-                  return { boxStyle: `padding-top: .1ex; padding-right: 0; padding-bottom: 0; padding-left: 0;` };
+          const cellBoxStyle = (cell) => {
+              if (cell.curvedLine) {
+                  return 'padding-top: .1ex; padding-right: 0; padding-bottom: 0; padding-left: 0;';
               }
-              let pl = charSpacing;
-              let pr = charSpacing;
-              if (has('separator')) {
-                  pl = '0';
-                  pr = '0';
+              if (cell.inlineCells) {
+                  return 'padding: 0;';     // the boxes inside it have the padding
               }
-              if (has('precedes-separator')) {
-                  pr = '0';
-              }
-              if (has('follows-separator')) {
-                  pl = '0';
-              }
-              const t = cellData.data.textContent;
-              const textAlign = t === '.' ? 'center' : this.charAlign;
-              return {
-                  boxStyle: `padding-top: .1ex; padding-right: ${pr}; padding-bottom: 0; padding-left: ${pl}; text-align: ${textAlign};`,
-              };
+              const isSeparator = cell.classes.has('separator');
+              const pl = isSeparator || cell.classes.has('follows-separator') ? '0' : charSpacing();
+              const pr = isSeparator || cell.classes.has('precedes-separator') ? '0' : charSpacing();
+              const textAlign = this.separators.has(cell.data.textContent) ? 'center' : this.charAlign;
+              return `padding-top: .1ex; padding-right: ${pr}; padding-bottom: 0; padding-left: ${pl}; text-align: ${textAlign};`;
+          };
+
+          /**
+           * The boxes for a trailing cell's characters (see {@link trailingCell}): one per character,
+           * padded like the grid's cells, with separators kept tight.
+           * @param {TableCell[]} cells
+           * @returns {HTMLDivElement[]}
+           */
+          const inlineBoxes = (cells) => {
+              cells.forEach((cell, i) => {
+                  if (this.separators.has(cell.data.textContent)) {
+                      cell.classes.add('separator');
+                      cells[i - 1]?.classes.add('precedes-separator');
+                      cells[i + 1]?.classes.add('follows-separator');
+                  }
+              });
+              return cells.map(cell => {
+                  const box = document.createElement('div');
+                  box.className = 'elem-math-cell';
+                  box.setAttribute('style', `${cellBoxStyle(cell)}${cell.style}`);
+                  setSourceId(box, cell.sourceId, cell.sourceOffset);
+                  box.appendChild(cell.data);
+                  return box;
+              });
           };
 
           /** @type {TableRow[]} */
           let stackRows = [];
-          stackRows = this.processChildren(el, stackRows, 0, 0);
-          stackRows = this.processShifts(stackRows, this.stackAlign);
-          if (el.tagName.toLowerCase() === 'mlongdiv') {
+          const isLongDiv = el.localName === 'mlongdiv';
+          // mlongdiv's first two children are the divisor and the result; addOnLongDivParts places them.
+          this.processChildren(el, stackRows, 0, 0, isLongDiv ? 2 : 0);
+          this.processShifts(stackRows);
+          this.drawStackUnderlines(stackRows);
+          if (isLongDiv) {
               stackRows = this.addOnLongDivParts(el.children[0], el.children[1], stackRows);
           }
 
@@ -6568,55 +6591,65 @@ div.elem-math {
 
           const maxColumns = stackRows.reduce((max, row) => Math.max(max, row.data.length), 0);
           if (maxColumns > 0) {
-              gridRoot.style.gridTemplateColumns = `repeat(${maxColumns}, max-content)`;
+              // A trailing cell spans into an extra flexible column (see trailingCell).
+              const hasTrailingCell = stackRows.some(row => row.data.some(cell => cell.inlineCells));
+              gridRoot.style.gridTemplateColumns = `repeat(${maxColumns}, max-content)${hasTrailingCell ? ' minmax(0, 1fr)' : ''}`;
           }
+
+          // Overhangs that stick out past the first or last column; the grid is padded to make room.
+          const outerOverhangs = { left: ['0px'], right: ['0px'] };
 
           let rowIndex = 1;
           for (const row of stackRows) {
+              this.gridRows.push(rowIndex);
               for (let colIndex = 0; colIndex < row.data.length; colIndex++) {
                   const cellData = row.data[colIndex];
-                  let htmlCell = document.createElement('div');
+                  const htmlCell = document.createElement('div');
                   htmlCell.className = 'elem-math-cell';
-                  if (cellData.style && /(^|;)\s*border-(left|right):/.test(cellData.style)) {
+                  const cellOverhangs = cellData.overhangs.concat(row.overhangs.filter(overhang =>
+                      overhang.side === 'left' ? colIndex === 0 : colIndex === row.data.length - 1));
+                  for (const overhang of cellOverhangs) {
+                      const line = document.createElement('div');
+                      line.className = 'elem-math-overhang';
+                      line.style.width = overhang.length;
+                      line.style.borderTop = `${overhang.thickness} solid ${overhang.color}`;
+                      line.style[overhang.side === 'left' ? 'right' : 'left'] = '100%';
+                      htmlCell.appendChild(line);
+                      if (overhang.side === 'left' ? colIndex === 0 : colIndex === maxColumns - 1) {
+                          outerOverhangs[overhang.side].push(overhang.length);
+                      }
+                  }
+                  if (cellData.verticalRule) {
                       htmlCell.classList.add('elem-math-vrule-cell');
                   }
-                  if (cellData.alignAt) {
-                      let span = document.createElement('span');
-                      span.style.display = cellData.alignAt === 1 ? 'inline-table' : 'inline-block';
-                      span.appendChild(cellData.data);
-                      cellData.data = span;
-                  }
-
-                  const classTokens = (cellData.class || '').trim().split(/\s+/).filter(Boolean);
-                  const isCurvedLine = classTokens.includes('curved-line');
-
-                  if (isCurvedLine) {
+                  if (cellData.curvedLine) {
                       const curve = document.createElement('div');
                       curve.className = 'curved-line';
                       curve.textContent = NON_BREAKING_SPACE;
                       htmlCell.appendChild(curve);
                       cellData.data.textContent = NON_BREAKING_SPACE;
                       htmlCell.appendChild(cellData.data);
+                  } else if (cellData.inlineCells) {
+                      htmlCell.append(...inlineBoxes(cellData.inlineCells));
                   } else {
                       htmlCell.appendChild(cellData.data);
                   }
 
-                  const { boxStyle } = cellBoxStyle(cellData);
-                  if (row.style || cellData.style || boxStyle) {
-                      const style = `${row.style || ''}${boxStyle}${cellData.style || ''}`;
-                      if (style) {
-                          htmlCell.setAttribute('style', style);
-                      }
+                  htmlCell.setAttribute('style', `${row.style}${cellBoxStyle(cellData)}${cellData.style}${cellData.verticalRule}`);
+                  if (!cellData.curvedLine) {
+                      htmlCell.classList.add(...cellData.classes);
                   }
-                  if (cellData.class && !isCurvedLine) {
-                      for (const cls of cellData.class.trim().split(/\s+/)) {
-                          if (cls) {
-                              htmlCell.classList.add(cls);
-                          }
-                      }
+                  setSourceId(htmlCell, cellData.sourceId, cellData.sourceOffset);
+                  htmlCell.style.gridRow = rowIndex.toString();
+                  if (cellData.inlineCells) {
+                      // Span to the end of the grid; the rest of this row is only padding.
+                      htmlCell.style.display = 'flex';
+                      htmlCell.style.alignItems = 'baseline';
+                      htmlCell.style.gridColumn = `${colIndex + 1} / -1`;
+                      gridRoot.appendChild(htmlCell);
+                      break;
                   }
                   htmlCell.style.gridColumn = (colIndex + 1).toString();
-                  htmlCell.style.gridRow = rowIndex.toString();
                   gridRoot.appendChild(htmlCell);
               }
 
@@ -6624,14 +6657,12 @@ div.elem-math {
                   const spacerRow = rowIndex + 1;
                   for (let colIndex = 0; colIndex < row.data.length; colIndex++) {
                       const cellData = row.data[colIndex];
-                      let newCell = document.createElement('div');
+                      const newCell = document.createElement('div');
                       newCell.className = 'elem-math-cell elem-math-spacer';
-                      if (/(border-left|border-right)/.test(cellData.style)) {
+                      if (cellData.verticalRule) {
+                          // Continue the vertical rule through the spacer row.
                           newCell.classList.add('elem-math-vrule-cell');
-                          const borders = cellData.style.match(/(border-left|border-right).*?;/g);
-                          if (borders) {
-                              newCell.setAttribute('style', borders.join(''));
-                          }
+                          newCell.setAttribute('style', cellData.verticalRule);
                       }
                       newCell.style.gridColumn = (colIndex + 1).toString();
                       newCell.style.gridRow = spacerRow.toString();
@@ -6643,61 +6674,170 @@ div.elem-math {
               rowIndex += 1;
           }
 
+          gridRoot.style.paddingLeft = `max(${outerOverhangs.left.join(', ')})`;
+          gridRoot.style.paddingRight = `max(${outerOverhangs.right.join(', ')})`;
           return gridRoot;
       }
   }
 
+  /** Axis height in em, for `align="axis"`: about where the math axis is in common math fonts. */
+  const AXIS_HEIGHT = 0.25;
+
   /**
-   * Replaces `mstack` / `mlongdiv` in light DOM with a MathML wrapper whose shadow root holds the CSS grid.
+   * Applies the `align` attribute of an `mstack` or `mlongdiv` (MathML 4, 3.6.1.2, which uses
+   * mtable's values): which point of the stack goes on the surrounding baseline. `top`, `bottom`
+   * and `center` place that edge or the center of the stack, `baseline` (the default) also centers
+   * it, and `axis` centers it on the math axis. With a row number (negative counts from the
+   * bottom), the point is in that row, and `baseline` and `axis` use the row's baseline.
+   * CSS can't express these, so the grid is measured once it's in the document, and again when
+   * web fonts have loaded.
+   * @param {Element} el - `mstack` or `mlongdiv`.
+   * @param {HTMLElement} gridRoot
+   * @param {number[]} gridRows - The grid row of each row of the stack.
+   */
+  function alignStack(el, gridRoot, gridRows) {
+      let [keyword, rowNumber] = (el.getAttribute('align') || '').trim().replace(/[A-Z]/g, c => c.toLowerCase()).split(/\s+/);
+      if (!['top', 'bottom', 'center', 'baseline', 'axis'].includes(keyword)) {
+          if (keyword) console.warn(`Unknown mstack align attr value: "${keyword}"; using "baseline"`);
+          keyword = 'baseline';
+      }
+      // A row number that isn't an integer or is out of range is ignored.
+      const n = /^[+-]?\d+$/.test(rowNumber || '') ? parseInt(rowNumber) : 0;
+      const iRow = n > 0 ? n - 1 : gridRows.length + n;
+      const row = n !== 0 && iRow >= 0 && iRow < gridRows.length ? String(gridRows[iRow]) : '';
+
+      /** A zero-size box at the end of `parent`'s line: its bottom is that line's baseline. */
+      const baselineOf = (/** @type {Element} */ parent) => {
+          const probe = document.createElement('span');
+          probe.style.cssText = 'display: inline-block; width: 0; height: 0;';
+          parent.appendChild(probe);
+          const y = probe.getBoundingClientRect().bottom;
+          probe.remove();
+          return y;
+      };
+      const align = () => {
+          gridRoot.style.verticalAlign = '';
+          const box = gridRoot.getBoundingClientRect();
+          if (box.height === 0) {
+              return;     // not displayed
+          }
+          const baseline = baselineOf(/** @type {Element} */ (gridRoot.parentNode));
+          const cells = row ? Array.from(gridRoot.children).filter(cell => /** @type {HTMLElement} */ (cell).style.gridRow === row) : [];
+          const top = cells.length ? Math.min(...cells.map(cell => cell.getBoundingClientRect().top)) : box.top;
+          const bottom = cells.length ? Math.max(...cells.map(cell => cell.getBoundingClientRect().bottom)) : box.bottom;
+          const target = keyword === 'top' ? top : keyword === 'bottom' ? bottom :
+                         cells.length && keyword !== 'center' ? baselineOf(cells[0]) : (top + bottom) / 2;
+          // vertical-align raises the grid; raise it so `target` lands on the baseline (or the axis).
+          const axis = keyword === 'axis' && !cells.length ? AXIS_HEIGHT : 0;
+          gridRoot.style.verticalAlign = `calc(${target - baseline}px + ${axis}em)`;
+      };
+      align();
+      document.fonts?.ready.then(align);
+  }
+
+  /**
+   * Keep {@code el} available to MathCAT while drawing the grid. Clipping leaves
+   * the element in the accessibility tree; aria-hidden would remove it.
+   * @param {HTMLElement} el
+   */
+  function hideFromSight(el) {
+      el.style.position = 'absolute';
+      el.style.width = '1px';
+      el.style.height = '1px';
+      el.style.padding = '0';
+      el.style.margin = '-1px';
+      el.style.overflow = 'hidden';
+      el.style.clipPath = 'inset(50%)';
+      el.style.whiteSpace = 'nowrap';
+      el.style.border = '0';
+  }
+
+  /**
+   * Like {@link hideFromSight}, for an element that stays inside a math element next to other content.
+   * Absolute positioning is not used: Firefox moves the MathML that follows an absolutely positioned
+   * MathML child onto a new line. Zero size plus clip-path hides it in Chrome and Firefox (Firefox does
+   * not clip MathML with overflow alone) and keeps it in the accessibility tree.
+   * @param {HTMLElement} el
+   */
+  function hideFromSightInMath(el) {
+      el.style.width = '0';
+      el.style.height = '0';
+      el.style.padding = '0';
+      el.style.margin = '0';
+      el.style.border = '0';
+      el.style.overflow = 'hidden';
+      el.style.clipPath = 'inset(50%)';
+  }
+
+  /**
+   * Draws `mstack` / `mlongdiv` as a CSS grid in an aria-hidden shadow host.
+   * The original element stays in the document so MathCAT can serialize it.
    *
-   * MathML does not allow a shadow root on `mstack` / `mlongdiv`, so the tree becomes
-   * `mtext > span (shadow host) > math > el`, with `div.elem-math` (the grid) appended to the shadow root.
-   * Skips work when `el` is already under `m-elem-math` (that element builds its own shadow tree).
-   *
-   * @param {HTMLElement} el - `mstack` or `mlongdiv` node still in the document.
+   * @param {Element} el - `mstack` or `mlongdiv` node still in the document.
    * @returns {null}
    */
-  let transformElemMath = (el) => {
-      if (el.parentElement && (el.parentElement.tagName === M_ELEM_MATH_TAG ||
-                              (el.parentElement.parentElement && el.parentElement.parentElement.tagName === M_ELEM_MATH_TAG))) {
+  function transformElemMath(el) {
+      const gridHost = document.createElement('span');
+      gridHost.setAttribute('aria-hidden', 'true');
+      // Draw with the stack's own font, size and color (from its math, mstyle, mathsize, mathcolor or CSS),
+      // since the grid may end up outside the math. Elementary math is always laid out left to right
+      // (MathML 4, 3.6), even in a right-to-left math.
+      const stackStyle = getComputedStyle(el);
+      gridHost.style.fontFamily = stackStyle.fontFamily;
+      gridHost.style.fontSize = stackStyle.fontSize;
+      gridHost.style.color = stackStyle.color;
+      gridHost.style.direction = 'ltr';
+      const shadowRoot = gridHost.attachShadow({ mode: 'open' });
+      shadowRoot.appendChild(_MathTransforms.getCSSStyleSheet());
+      const elemMath = new ElemMath(el);
+      const gridRoot = elemMath.expandMStackElement(el);
+      gridRoot.setAttribute('aria-hidden', 'true');
+      shadowRoot.appendChild(gridRoot);
+
+      // When the stack is the whole math, keep that math's markup free of the
+      // visual host. MathCAT serializes the math element NVDA lands on.
+      const mathAncestor = el.closest('math');
+      const soleChild = mathAncestor && mathAncestor.childElementCount === 1 && mathAncestor.firstElementChild === el;
+      if (mathAncestor && !soleChild) {
+          // The stack shares the math with other content, so the drawing has to stay
+          // inside the math. MathML Core only renders HTML inside a token element such
+          // as mtext (an HTML span directly in MathML is not rendered at all). The
+          // original stack stays next to it, clipped but still in the accessibility tree.
+          const mtext = document.createElementNS(MATHML_NS, 'mtext');
+          mtext.setAttribute('aria-hidden', 'true');
+          mtext.appendChild(gridHost);
+          el.before(mtext);
+          hideFromSightInMath(/** @type {HTMLElement} */ (el));
+          alignStack(el, gridRoot, elemMath.gridRows);
           return null;
       }
 
-      const spanShadowHost = document.createElement('span');
-      const shadowRoot = spanShadowHost.attachShadow({ mode: 'open' });
-      shadowRoot.appendChild(_MathTransforms.getCSSStyleSheet());
-
-      const elParent = el.parentElement;
-      const nextSibling = el.nextElementSibling;
-      const gridRoot = new ElemMath(el).expandMStackElement(el);
-      shadowRoot.appendChild(gridRoot);
-
-      const mtext = document.createElementNS(MATHML_NS, 'mtext');
-      mtext.appendChild(spanShadowHost);
-      const math = document.createElementNS(MATHML_NS, 'math');
-      spanShadowHost.appendChild(math);
-      math.appendChild(el);
-      elParent.insertBefore(mtext, nextSibling);
+      // The stack is the whole math (or isn't in one). The drawing goes next to it in a wrapper that
+      // takes the math's place in the page: inline for inline math, so a sentence isn't broken, and a
+      // centered block for display="block", as MathML Core lays out block math.
+      const anchor = soleChild ? mathAncestor : el;
+      const isBlock = soleChild && getComputedStyle(mathAncestor).display.startsWith('block');
+      const wrap = document.createElement(isBlock ? 'div' : 'span');
+      wrap.style.position = 'relative';
+      if (isBlock) {
+          wrap.style.textAlign = 'center';
+      } else {
+          wrap.style.display = 'inline-block';
+      }
+      anchor.before(wrap);
+      wrap.append(anchor, gridHost);
+      hideFromSight(/** @type {HTMLElement} */ (anchor));
+      if (!isBlock) {
+          // A display="block" math on its own has no surrounding text to align with.
+          alignStack(el, gridRoot, elemMath.gridRows);
+      }
 
       return null;
-  };
+  }
 
   _MathTransforms.add('mstack', transformElemMath, ELEM_MATH_CSS);
   /** `mlongdiv` reuses the same transform; styles are registered once on `mstack`. */
   _MathTransforms.add('mlongdiv', transformElemMath);
-
-  /**
-   * Declarative hook: first child must be `mstack` or `mlongdiv`; layout is moved into this element's shadow root.
-   */
-  customElements.define('m-elem-math', class extends HTMLElement {
-      constructor() {
-          super();
-          const gridRoot = new ElemMath(this.children[0]).expandMStackElement(this.children[0]);
-          const shadowRoot = this.attachShadow({ mode: 'open' });
-          shadowRoot.appendChild(_MathTransforms.getCSSStyleSheet());
-          shadowRoot.appendChild(gridRoot);
-      }
-  });
 
   /***
    * Handles all the linebreaking and indenting attributes in MathML on "mo".
@@ -7057,6 +7197,28 @@ div.elem-math {
       return (element.tagName == 'mspace') ? element.nextElementSibling : element;
   }
 
+  /**
+   * Left edge of the first item drawn on the line in 'mtd', skipping the indentation mspace.
+   * Indent targets are also measured as element boxes, so this compares like with like: Chrome puts an
+   * operator's lspace outside the mo's box and Firefox puts it inside, but the same on both lines.
+   * Only plain grouping elements are descended into, so a fraction or script counts as one item.
+   * @param {Element} mtd
+   * @returns {number}
+   */
+  function lineContentLeft(mtd) {
+      let element = mtd.firstElementChild;
+      while (element && element.tagName === 'mspace') {
+          element = element.nextElementSibling;
+      }
+      while (element && (element.tagName === 'mrow' || element.tagName === 'mstyle') && element.firstElementChild) {
+          element = element.firstElementChild;
+          while (element.tagName === 'mspace' && element.nextElementSibling) {
+              element = element.nextElementSibling;
+          }
+      }
+      return (element || mtd).getBoundingClientRect().left;
+  }
+
   function isMatchLessThanHalfWay(xStart, indent, maxWidth) {
       return (indent - xStart) <= 0.5 * maxWidth;
   }
@@ -7155,10 +7317,22 @@ div.elem-math {
       const mrow = mtd.firstElementChild;
 
       if (alignment === 'right') {
-          mrow.appendChild(mrow);
+          mrow.appendChild(mspace);
       } else {
           // works for both 'left' and 'center'
           mrow.insertBefore(mspace, mrow.firstElementChild);
+          if (alignment === 'left') {
+              // 'shiftAmount' is measured from the mtd's left edge, but the line's first item does not start
+              // there: an mtd can have padding (Chrome uses MathML Core's default; Firefox has none), and a
+              // leading operator has lspace. Now that the line is left aligned, measure where the first item
+              // actually starts and correct the mspace so it starts at mtd left + shiftAmount.
+              const error = lineContentLeft(mtd) - (mtd.getBoundingClientRect().left + shiftAmount);
+              if (Math.abs(error) > 0.5) {
+                  const corrected = Math.max(0, shiftAmount - error);
+                  mspace.setAttribute('width', corrected.toString() + 'px');
+                  mtd.setAttribute(INDENT_AMOUNT, corrected.toString());
+              }
+          }
       }
       return;
   }
@@ -7322,8 +7496,14 @@ div.elem-math {
   }
 
   /**
-   * 
-   * @param {[any]} stack
+   * An entry on the parser's element stack: an operator element, or an array
+   * holding entries that have already been reduced (an operand).
+   * @typedef {Element | ParseNode[]} ParseNode
+   */
+
+  /**
+   *
+   * @param {any[]} stack
    * @returns {any}
    */
   function top(stack) {
@@ -7331,8 +7511,8 @@ div.elem-math {
   }
 
   /**
-   * 
-   * @param {[] | Element} elementStackEntry 
+   *
+   * @param {ParseNode} elementStackEntry
    * @returns {boolean}
    */
   function isOperand(elementStackEntry) {
@@ -7351,10 +7531,10 @@ div.elem-math {
 
   /**
    * The "reduce" step of parsing.
-   * @param {[number]} opStack
-   * @param {[Element | [Element]]} elementStack
+   * @param {number[]} opStack
+   * @param {ParseNode[]} elementStack
    * @param {number} childPrecedence
-   * @returns {[[number], [Element | [Element]]}
+   * @returns {[number[], ParseNode[]]}
 
    */
   function parseReduce(opStack, elementStack, childPrecedence) {
@@ -7398,14 +7578,14 @@ div.elem-math {
       const childPrecedence = operatorPrecedence(InvisibleFunctionApply);
       [opStack, elementStack] = parseReduce(opStack, elementStack, childPrecedence);
       opStack.push(childPrecedence);
-      elementStack.push(InvisibleFunctionApplyMo);
+      elementStack.push(InvisibleFunctionApplyMo());
   }
 
   /**
-   * @param {Element} treeRoot 
-   * @param {[number]} opStack
-   * @param {[Element | [Element]]} elementStack
-   * @returns {[[number], [Element | [Element]]}
+   * @param {Element} treeRoot
+   * @param {number[]} opStack
+   * @param {ParseNode[]} elementStack
+   * @returns {[number[], ParseNode[]]}
    */
   function buildParseTree(treeRoot, opStack, elementStack) {
       // Act like a operator precedence parser, where operator precedences are shifted on or "reduced" based on their precedence
@@ -7456,7 +7636,7 @@ div.elem-math {
 
   /**
    * Store nesting depth info for each 'mo' as an attr. Depth is based on depth in tree of arrays
-   * @param {[Element | [Element]]} elementStack
+   * @param {ParseNode[]} elementStack
    * @param {number} depth
    */
   function setDepthAttr(elementStack, depth) {
@@ -7505,7 +7685,7 @@ div.elem-math {
       //   this allows for +/-, multiple forms of times, or multiple relations to exist.
       // Especially for n-ary functions, we can't easily tell if this good structure or "luck".
       // We check up to three mrows and if all seem well structured, we say this is well structured.
-      const mrows = Array.from(treeRoot.querySelectorAll('mrow'));
+      const mrows = /** @type {Element[]} */ (Array.from(treeRoot.querySelectorAll('mrow')));
       if (treeRoot.tagName === 'mrow' || treeRoot.tagName === 'math') { // could be 'math' with no mrows
           mrows.push(treeRoot);
       }
@@ -7568,7 +7748,10 @@ div.elem-math {
                   if (elementStack.length != 2) {
                       [opStack, elementStack] = parseReduce(opStack, elementStack, -1);
                   }
-                  setDepthAttr(elementStack[1], 0);
+                  const parseTree = elementStack[1];
+                  if (Array.isArray(parseTree)) {     // a lone element has no operators below it to give a depth
+                      setDepthAttr(parseTree, 0);
+                  }
               }
           }
       });
@@ -7796,7 +7979,7 @@ div.elem-math {
    */
   function lineBreakDisplayMath(customElement, maxLineWidth) {
       maxLineWidth = Math.min(maxLineWidth, parseFloat(customElement.getAttribute(FULL_WIDTH)));
-      const math = customElement.shadowRoot.lastElementChild;
+      const math = displayedMath(customElement);
       if (math.childElementCount > 1) {
           // add an mrow underneath 'math' -- having an mrow makes the rest of the code work more cleanly
           const mrow = newElement('mrow');
@@ -7845,10 +8028,59 @@ div.elem-math {
    * @param {Element} customElement 
    * @param {Element} math 
    */
+  /**
+   * The shadow root shows a clone. The light-DOM math is slotted and clipped so it
+   * stays in the accessibility tree: MathCAT reads that node's MathML, and does not
+   * enter a shadow root. The clone is aria-hidden so NVDA does not speak it instead.
+   * @param {ShadowRoot} shadowRoot
+   */
+  function addAccessibleSourceSlot(shadowRoot) {
+      const style = document.createElement('style');
+      style.textContent = `
+        slot.math-a11y-source {
+            display: block;
+            position: absolute;
+            width: 1px;
+            height: 1px;
+            padding: 0;
+            margin: -1px;
+            overflow: hidden;
+            clip: rect(0, 0, 0, 0);
+            white-space: nowrap;
+            border: 0;
+        }
+    `;
+      shadowRoot.appendChild(style);
+      const slot = document.createElement('slot');
+      slot.className = 'math-a11y-source';
+      shadowRoot.appendChild(slot);
+  }
+
+  /**
+   * Direct child of the shadow root that is drawn. Not the slotted source math.
+   * @param {Element} customElement
+   * @returns {Element}
+   */
+  function displayedMath(customElement) {
+      const children = customElement.shadowRoot.children;
+      for (let i = children.length - 1; i >= 0; i--) {
+          if (children[i].localName === 'math') return children[i];
+      }
+      return customElement.shadowRoot.lastElementChild;
+  }
+
+  /**
+   * @param {Element} mathClone
+   */
+  function hideCloneFromAT(mathClone) {
+      mathClone.setAttribute('aria-hidden', 'true');
+  }
+
   function setShadowRootContents(customElement, math) {
       /** @type {HTMLElement} */
       // @ts-ignore
       const mathClone = cloneElementWithShadowRoot(math);
+      hideCloneFromAT(mathClone);
       customElement.shadowRoot.appendChild(mathClone);
       // keep track of the width before linebreaking
       let fullWidth = mathClone.lastElementChild.getBoundingClientRect().right - mathClone.firstElementChild.getBoundingClientRect().left;
@@ -7906,19 +8138,19 @@ div.elem-math {
               //            FULL ${customElement.getAttribute(FULL_WIDTH)}; $y: ${customElement.getBoundingClientRect().y}`);
               if (entry.contentRect.width < parseInt(customElement.getAttribute(FULL_WIDTH))) {  // room to break is less than full width
                   const mathClone = cloneElementWithShadowRoot(customElement.firstElementChild);
-                  const oldDisplayedMath = customElement.shadowRoot.lastElementChild;
-                  oldDisplayedMath.replaceWith(mathClone);
+                  hideCloneFromAT(mathClone);
+                  displayedMath(customElement).replaceWith(mathClone);
                   customElement.setAttribute(LINE_BREAK_WIDTH, entry.contentRect.width.toString());
                   //console.log("   linebreaking...")
-                  lineBreakDisplayMath(customElement, entry.contentRect.width.toString());
+                  lineBreakDisplayMath(customElement, entry.contentRect.width);
               } else if (!customElement.hasAttribute(LINE_BREAK_WIDTH) ||
                   parseInt(customElement.getAttribute(LINE_BREAK_WIDTH)) <= parseInt(customElement.getAttribute(FULL_WIDTH))) {
                   // enough room for line but previous one was linebroken -- don't linebreak
                   const mathClone = cloneElementWithShadowRoot(customElement.firstElementChild);
-                  const oldDisplayedMath = customElement.shadowRoot.lastElementChild;
-                  oldDisplayedMath.replaceWith(mathClone);
+                  hideCloneFromAT(mathClone);
+                  displayedMath(customElement).replaceWith(mathClone);
                   customElement.setAttribute(LINE_BREAK_WIDTH, (2 * entry.contentRect.width).toString()); // 2*width to make sure no linebreaking
-                  lineBreakDisplayMath(customElement, 2 * entry.contentRect.width.toString());
+                  lineBreakDisplayMath(customElement, 2 * entry.contentRect.width);
               }
               // else enough room and wasn't linebroken
           }
@@ -7932,6 +8164,7 @@ div.elem-math {
 
           const shadowRoot = this.attachShadow({ mode: 'open' });
           shadowRoot.appendChild(_MathTransforms.getCSSStyleSheet());
+          addAccessibleSourceSlot(shadowRoot);
           const math = this.firstElementChild;
           //console.log(`in constructor...math width ${math ? math.getBoundingClientRect().width : 'set elsewhere'}`);
           if (math) {
@@ -7948,6 +8181,7 @@ div.elem-math {
       UAStyle.innerHTML = `
            math-with-linebreaks {
                 display: block;
+                position: relative;
             }
     `;
       document.head.insertBefore(UAStyle, document.head.firstElementChild);
@@ -7990,18 +8224,25 @@ div.elem-math {
 
    _MathTransforms.add('math *[href]', transformHref);
 
-  /* See the file ../LICENSE.txt for the LICENSE of this file. */
+  // @ts-check
+  /* See the file ./LICENSE.txt for the LICENSE of this file. */
 
   const mathmlPolyfillsLoad = function() {
-    const runTransformsOnPageLoad =
-      typeof (window.doNotRunTransformsOnPageLoad) === "undefined" ? true : window.doNotRunTransformsOnPageLoad;
-    if (runTransformsOnPageLoad) {
+    // A page sets window.doNotRunTransformsOnPageLoad = true (before loading this) to call
+    // transform() itself instead.
+    if (!(/** @type {any} */ (window).doNotRunTransformsOnPageLoad)) {
       console.log("Running MathML polyfills.");
+      // CSS that some polyfills need on the page (maction, elem-math).
+      // Pages that call transform() themselves add this the same way.
+      document.head.appendChild(_MathTransforms.getCSSStyleSheet());
       for (let m of document.querySelectorAll("math")) {
-        // mstyle descendants run inner-first. querySelectorAll('math') does not match
-        // the math element transform() is called on, so push that root afterward.
+        // A math nested in another math (e.g., in an mtext) is handled by the
+        // outer math's transform.
+        if (m.parentElement && m.parentElement.closest('math')) {
+          continue;
+        }
+        // transform() also runs the 'math' handlers (mstyle defaults, linebreaking) on m.
         _MathTransforms.transform(m);
-        applyMathStyleRoot(m);
       }
     }
   };

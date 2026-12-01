@@ -6,8 +6,8 @@
     <meta charset="utf-8"/>
     <script type="module"> 
       import { _MathTransforms } from '../common/math-transforms.js'
+      import '../menclose/menclose.js'    // before elemMath.js, as in all-polyfills.js, so a menclose in a stack is drawn
       import './elemMath.js'
-      import '../menclose/menclose.js'
 
       window.addEventListener("DOMContentLoaded", () => {
           _MathTransforms.transform(document.body)
@@ -337,7 +337,46 @@
 
     <h3>Test with different attr args/values</h3>
     <h4>align</h4>
-    <p class="not-implemented">Not implemented</p>
+    <p>Which point of the stack goes on the baseline of the surrounding line (MathML 4 uses mtable's values).
+      Each stack has the rows 1, 2 and 3.</p>
+    <ol>
+      <li>no align (the default, baseline): the middle of the stack is on the baseline, so the 2 sits about level with the x:
+        <math xmlns="http://www.w3.org/1998/Math/MathML"><mi>x</mi><mo>=</mo><mstack><mn>1</mn><mn>2</mn><mn>3</mn></mstack></math>
+        then more text.
+      </li>
+      <li>top: the top of the stack is on the baseline, so the stack hangs below the line:
+        <math xmlns="http://www.w3.org/1998/Math/MathML"><mi>x</mi><mo>=</mo><mstack align='top'><mn>1</mn><mn>2</mn><mn>3</mn></mstack></math>
+        then more text.
+      </li>
+      <li>bottom: the bottom of the stack is on the baseline, so the stack rises above the line:
+        <math xmlns="http://www.w3.org/1998/Math/MathML"><mi>x</mi><mo>=</mo><mstack align='bottom'><mn>1</mn><mn>2</mn><mn>3</mn></mstack></math>
+        then more text.
+      </li>
+      <li>center: same as the default:
+        <math xmlns="http://www.w3.org/1998/Math/MathML"><mi>x</mi><mo>=</mo><mstack align='center'><mn>1</mn><mn>2</mn><mn>3</mn></mstack></math>
+        then more text.
+      </li>
+      <li>axis: the middle of the stack is on the math axis, level with the middle of the '=':
+        <math xmlns="http://www.w3.org/1998/Math/MathML"><mi>x</mi><mo>=</mo><mstack align='axis'><mn>1</mn><mn>2</mn><mn>3</mn></mstack></math>
+        then more text.
+      </li>
+      <li>baseline 1: the first row's baseline is the line's baseline, so 1 is level with the x:
+        <math xmlns="http://www.w3.org/1998/Math/MathML"><mi>x</mi><mo>=</mo><mstack align='baseline 1'><mn>1</mn><mn>2</mn><mn>3</mn></mstack></math>
+        then more text.
+      </li>
+      <li>baseline -1: the last row's baseline is the line's baseline, so 3 is level with the x:
+        <math xmlns="http://www.w3.org/1998/Math/MathML"><mi>x</mi><mo>=</mo><mstack align='baseline -1'><mn>1</mn><mn>2</mn><mn>3</mn></mstack></math>
+        then more text.
+      </li>
+      <li>top 2: the top of the second row is on the baseline, so 2 and 3 hang below the line:
+        <math xmlns="http://www.w3.org/1998/Math/MathML"><mi>x</mi><mo>=</mo><mstack align='top 2'><mn>1</mn><mn>2</mn><mn>3</mn></mstack></math>
+        then more text.
+      </li>
+      <li>bottom 7: there's no row 7, so the row number is ignored and this matches 'bottom':
+        <math xmlns="http://www.w3.org/1998/Math/MathML"><mi>x</mi><mo>=</mo><mstack align='bottom 7'><mn>1</mn><mn>2</mn><mn>3</mn></mstack></math>
+        then more text.
+      </li>
+    </ol>
     <h4>stackalign (alignment of stack of elements</h4>
     <ol>
     <li>left
@@ -687,6 +726,44 @@ The first group should shift to the right by two digits each line; the second gr
   </li>
 </ol>
 
+<h4><code>&lt;none/&gt;</code> padding</h4>
+<p>
+  <code>&lt;none/&gt;</code> takes up one empty column, like <code>&lt;mrow/&gt;</code>.
+  With the default <code>stackalign="decimalpoint"</code>, a row with no decimal point aligns on an implied
+  decimal point "on the right of the first number in the row", so <code>&lt;none/&gt;</code>s after the number
+  are columns right of the alignment point. They do not move the number left.
+  (The note after MathML 4's multiplication example says right-hand padding shifts the digits; that contradicts
+  this rule and is being fixed in the spec: <a href="https://github.com/w3c/mathml/issues/608">w3c/mathml#608</a>.)
+</p>
+<ol>
+  <li>Default stackalign: the 8 should be under the 4, followed by two empty columns:
+    <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
+      <mstack>
+        <mn>1234</mn>
+        <msrow><none/><mn>8</mn><none/><none/></msrow>
+      </mstack>
+    </math>
+  </li>
+
+  <li>Same rows with <code>stackalign="right"</code>: the trailing <code>&lt;none/&gt;</code>s count, so the 8 should be under the 2:
+    <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
+      <mstack stackalign="right">
+        <mn>1234</mn>
+        <msrow><none/><mn>8</mn><none/><none/></msrow>
+      </mstack>
+    </math>
+  </li>
+
+  <li>Default stackalign using <code>position="2"</code> instead of padding: the 8 should be under the 2:
+    <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
+      <mstack>
+        <mn>1234</mn>
+        <msrow position="2"><mn>8</mn></msrow>
+      </mstack>
+    </math>
+  </li>
+</ol>
+
 
 <h2>mscarries tests</h2>
 <h3>Test with different number of args</h3>
@@ -935,6 +1012,42 @@ The first group should shift to the right by two digits each line; the second gr
   </li>
 </ol>
 
+<h4>location with charspacing</h4>
+<p>Carries take no width (MathML 4, 3.6.1.1), so a carry beside a digit can run into the next digit; more
+  <code>charspacing</code> makes room for it. Each cell is the subtraction 52 &minus; 17 = 35 with a borrow: the 5 and
+  the 2 are crossed out, with 4 and 12 written at the row's location, using the column's charspacing. With no
+  charspacing, the polyfill uses 'loose' for the corner locations (ne, se, sw, nw) and 'medium' for the others.</p>
+<table id='carry-charspacing' class='carry-charspacing'>
+  <tr><th>location</th></tr>
+</table>
+<script>
+  // Builds the table above: one row per location, one column per charspacing value.
+  (function () {
+    const locations = ['n', 'ne', 'e', 'se', 's', 'sw', 'w', 'nw'];
+    const spacings = ['', 'tight', 'medium', 'loose', '1em'];
+    const table = document.getElementById('carry-charspacing');
+    for (const spacing of spacings) {
+      const th = document.createElement('th');
+      th.textContent = spacing ? `charspacing='${spacing}'` : 'no charspacing';
+      table.rows[0].appendChild(th);
+    }
+    for (const location of locations) {
+      const row = table.insertRow();
+      row.insertCell().textContent = `'${location}'`;
+      for (const spacing of spacings) {
+        row.insertCell().innerHTML =
+          `<math xmlns="http://www.w3.org/1998/Math/MathML"><mstack${spacing ? ` charspacing='${spacing}'` : ''}>` +
+          `<mscarries location='${location}' crossout='updiagonalstrike'><mn>4</mn><mn>12</mn></mscarries>` +
+          `<mn>52</mn><msrow><mo>-</mo><mn>17</mn></msrow><msline/><mn>35</mn></mstack></math>`;
+      }
+    }
+  })();
+</script>
+<style>
+  table.carry-charspacing { border-collapse: collapse; margin-left: 2em; }
+  table.carry-charspacing th, table.carry-charspacing td { border: 1px solid #ccc; padding: 0.6em 1.2em; text-align: center; }
+</style>
+
 <h4>crossout</h4>
 test individually and in combinations
 <ol>
@@ -1042,7 +1155,7 @@ test individually and in combinations
       </mstack>
   </math>
   </li>
-  <li class='not-right'> 1.5 -- should be bigger than normal (compare to second line of carries) and overflow into each other
+  <li> 1.5 -- should be bigger than normal (compare to second line of carries) and overflow into each other
     <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
       <mstack charspacing='tight'>
         <mscarries scriptsizemultiplier='1.5'>
@@ -1093,7 +1206,7 @@ test individually and in combinations
     </mstack>
 </math>
 </li>
-<li class='not-right'>mscarry with single child and no position give should see 9 over 3:
+<li>mscarry with single child and no position give should see 9 over 3:
   <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
     <mstack>
       <mscarries>
@@ -1103,7 +1216,7 @@ test individually and in combinations
     </mstack>
 </math>
 </li>
-<li class='not-right'>mscarry with multiple digits over '2' -- should overflow to other columns and not change spacing:
+<li>mscarry with multiple digits over '2' -- should overflow to other columns and not change spacing:
   <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
     <mstack>
       <mscarries>
@@ -1189,6 +1302,32 @@ test individually and in combinations
    </li>
   </ol>
 
+
+<h4>location inherited from mscarries</h4>
+<ol>
+  <li>mscarries location='s': the mscarry without a location of its own puts its 1 below the 4, like the 2 below
+    the 5:
+   <math xmlns="http://www.w3.org/1998/Math/MathML">
+     <mstack>
+       <mscarries location='s'>
+         <mscarry><mn>1</mn></mscarry>
+         <mn>2</mn>
+       </mscarries>
+       <mn>45</mn>
+     </mstack>
+   </math>.
+   The mscarry with location='n' puts its 1 above the 4:
+   <math xmlns="http://www.w3.org/1998/Math/MathML">
+     <mstack>
+       <mscarries location='s'>
+         <mscarry location='n'><mn>1</mn></mscarry>
+         <mn>2</mn>
+       </mscarries>
+       <mn>45</mn>
+     </mstack>
+   </math>
+  </li>
+</ol>
 
 <h2>msline tests</h2>
 <h3>Test with different number of args</h3>
@@ -1310,9 +1449,59 @@ test individually and in combinations
 </ol>
 
 <h4>leftoverhang</h4>
-<p class="not-implemented">Not implemented</p>
+<ol>
+  <li>full-width line that also sticks out 1em to the left (leftoverhang='1em')
+    <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
+      <mstack>
+        <mn>123</mn>
+        <msrow><mo>+</mo><mn>45</mn></msrow>
+        <msline leftoverhang='1em'/>
+        <mn>168</mn>
+      </mstack>
+    </math>
+  </li>
+  <li>line under the last two digits that sticks out 0.5em to the left, into the column of the 1 (length='2' leftoverhang='0.5em')
+    <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
+      <mstack>
+        <mn>123</mn>
+        <msline length='2' leftoverhang='0.5em'/>
+        <mn>23</mn>
+      </mstack>
+    </math>
+  </li>
+</ol>
 <h4>rightoverhang</h4>
-<p class="not-implemented">Not implemented</p>
+<ol>
+  <li>full-width line that also sticks out 1em to the right (rightoverhang='1em')
+    <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
+      <mstack>
+        <mn>123</mn>
+        <msrow><mo>+</mo><mn>45</mn></msrow>
+        <msline rightoverhang='1em'/>
+        <mn>168</mn>
+      </mstack>
+    </math>
+  </li>
+  <li>line under the first two digits that sticks out 0.5em to the right, into the column of the 3 (length='2' position='1' rightoverhang='0.5em')
+    <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
+      <mstack>
+        <mn>123</mn>
+        <msline length='2' position='1' rightoverhang='0.5em'/>
+        <mn>12</mn>
+      </mstack>
+    </math>
+  </li>
+  <li>both sides, in red: leftoverhang='0.5em' rightoverhang='0.5em' mathcolor='red'
+    <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
+      <mstack>
+        <mn>123</mn>
+        <msrow><mo>+</mo><mn>45</mn></msrow>
+        <msline leftoverhang='0.5em' rightoverhang='0.5em' mathcolor='red'/>
+        <mn>168</mn>
+      </mstack>
+    </math>
+  </li>
+</ol>
 
 <h4>mslinethickness</h4>
 <ol>
@@ -1385,8 +1574,52 @@ test individually and in combinations
   </mstyle>
 </math>
   </li>
+
+  <li> an mstyle around one line applies only to that line -- the first line should be thick and blue,
+    the second a normal gray line
+    <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
+      <mstyle mathcolor='gray'>
+        <mstack>
+          <mn>123</mn>
+          <mstyle mathcolor='blue' mslinethickness='thick'>
+            <msline/>
+          </mstyle>
+          <mn>456</mn>
+          <msline/>
+        </mstack>
+      </mstyle>
+    </math>
+  </li>
   </ol>
-  
+
+  <h4>inherited value of decimalpoint</h4>
+  <ol>
+    <li> a row wrapped in an mstyle still uses the decimalpoint set outside it -- the commas should line up
+    <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
+      <mstyle decimalpoint=",">
+        <mstack>
+          <mn>1,5</mn>
+          <mstyle mathcolor='red'>
+            <mn>12,25</mn>
+          </mstyle>
+        </mstack>
+      </mstyle>
+    </math>
+  </li>
+
+  <li> MathML 4 names the attribute decimalcharacter (decimalpoint is the MathML 3 name) -- the commas should line up
+    <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
+      <mstyle decimalcharacter=",">
+        <mstack>
+          <mn>1,5</mn>
+          <mn>12,25</mn>
+          <mn>3</mn>
+        </mstack>
+      </mstyle>
+    </math>
+  </li>
+  </ol>
+
   
 
   <h1> mlongdiv</h1>
@@ -1561,8 +1794,123 @@ test individually and in combinations
   longdivSpecExamples();
 </script>
 
+<h2>Long division padded with <code>&lt;none/&gt;</code></h2>
+<p>
+  1306 ÷ 3 = 435 remainder 1. Each row is padded on the right with <code>&lt;none/&gt;</code> instead of using
+  <code>msgroup shift</code>. Under the default <code>stackalign="decimalpoint"</code>, that padding would sit to the right of
+  each row's implied decimal point and push the rows right. So this example uses <code>stackalign="right"</code>.
+  The <code>msline</code> <code>position</code>s are counted from the right-hand column.
+  The result should look like the lefttop example above, but with no decimal part.
+</p>
+<math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
+  <mlongdiv longdivstyle="lefttop" stackalign="right">
+    <mn>3</mn>
+    <mn>435</mn>
+    <mn>1306</mn>
+    <msrow><mn>12</mn><none/><none/></msrow>
+    <msline length="2" position="2"/>
+    <msrow><mn>10</mn><none/></msrow>
+    <msrow><mn>9</mn><none/></msrow>
+    <msline length="2" position="1"/>
+    <mn>16</mn>
+    <mn>15</mn>
+    <msline length="2"/>
+    <mn>1</mn>
+  </mlongdiv>
+</math>
 
 
+<h2>Unknown longdivstyle</h2>
+<ol>
+  <li> an unknown longdivstyle is drawn as lefttop -- it should match the lefttop drawing next to it, including the
+    short line under the divisor's last digit
+    <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
+        <mlongdiv longdivstyle='not-a-style'>
+          <mn>3</mn>
+          <mn>435</mn>
+          <mn>1306</mn>
+          <msgroup position="2" shift="-1">
+            <mn>12</mn>
+            <msline length="2"/>
+            <mn>10</mn>
+          </msgroup>
+        </mlongdiv>
+    </math>
+    <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
+        <mlongdiv longdivstyle='lefttop'>
+          <mn>3</mn>
+          <mn>435</mn>
+          <mn>1306</mn>
+          <msgroup position="2" shift="-1">
+            <mn>12</mn>
+            <msline length="2"/>
+            <mn>10</mn>
+          </msgroup>
+        </mlongdiv>
+    </math>
+  </li>
+</ol>
+
+<h2>Upper-case attribute values</h2>
+<ol>
+  <li> MathML 4 compares keyword values case-insensitively, so the first stack (stackalign='LEFT', charspacing='LOOSE',
+    mslinethickness='THICK', and mscarries location='N' with crossout='UpDiagonalStrike') should match the second
+    (all lower case):
+    <math xmlns="http://www.w3.org/1998/Math/MathML">
+        <mstack stackalign='LEFT' charspacing='LOOSE'>
+          <mscarries location='N' crossout='UpDiagonalStrike'><mn>1</mn></mscarries>
+          <mn>123</mn>
+          <msline mslinethickness='THICK'/>
+          <mn>4</mn>
+        </mstack>
+    </math>
+    and
+    <math xmlns="http://www.w3.org/1998/Math/MathML">
+        <mstack stackalign='left' charspacing='loose'>
+          <mscarries location='n' crossout='updiagonalstrike'><mn>1</mn></mscarries>
+          <mn>123</mn>
+          <msline mslinethickness='thick'/>
+          <mn>4</mn>
+        </mstack>
+    </math>
+  </li>
+  <li> longdivstyle='RightTop' (first) should match longdivstyle='righttop' (second):
+    <math xmlns="http://www.w3.org/1998/Math/MathML">
+        <mlongdiv longdivstyle='RightTop'>
+          <mn>3</mn>
+          <mn>41</mn>
+          <mn>123</mn>
+        </mlongdiv>
+    </math>
+    and
+    <math xmlns="http://www.w3.org/1998/Math/MathML">
+        <mlongdiv longdivstyle='righttop'>
+          <mn>3</mn>
+          <mn>41</mn>
+          <mn>123</mn>
+        </mlongdiv>
+    </math>
+  </li>
+</ol>
+
+<h2>Long division with full-width mslines</h2>
+<ol>
+  <li> an msline without a length spans the dividend's columns only: the lines should start at the column of
+    the minus sign and stop at the right of the dividend, not run under the divisor and bracket
+    <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
+      <mlongdiv longdivstyle="lefttop">
+        <mn>12</mn><mn>23</mn>
+        <mn>276</mn>
+        <msrow position="1"><mo>-</mo><mn>24</mn></msrow>
+        <msline></msline>
+        <mn>36</mn>
+        <msrow><mo>-</mo><mn>36</mn></msrow>
+        <msline></msline>
+        <mn>0</mn>
+      </mlongdiv>
+    </math>
+  </li>
+</ol>
 
 <h2>Long divsion with too few arguments</h2>
 <ol>

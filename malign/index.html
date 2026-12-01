@@ -278,6 +278,39 @@
 
       <tr>
         <td>
+          <code>groupalign="decimalpoint"</code> with <code>decimalcharacter=","</code> on an <code>mstyle</code>.<br>
+          <small>MathML 4's name for the attribute; the numbers should align on the <code>,</code>.</small>
+        </td>
+        <td>
+          <div class="before-math">
+            <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
+              <mstyle decimalcharacter=",">
+              <mtable groupalign="{decimalpoint}">
+                <mtr><mtd><mrow><maligngroup/><mn>1,2</mn></mrow></mtd></mtr>
+                <mtr><mtd><mrow><maligngroup/><mn>34,567</mn></mrow></mtd></mtr>
+                <mtr><mtd><mrow><maligngroup/><mn>891</mn></mrow></mtd></mtr>
+              </mtable>
+              </mstyle>
+            </math>
+          </div>
+        </td>
+        <td>
+          <div class="malign-after">
+            <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
+              <mstyle decimalcharacter=",">
+              <mtable groupalign="{decimalpoint}">
+                <mtr><mtd><mrow><maligngroup/><mn>1,2</mn></mrow></mtd></mtr>
+                <mtr><mtd><mrow><maligngroup/><mn>34,567</mn></mrow></mtd></mtr>
+                <mtr><mtd><mrow><maligngroup/><mn>891</mn></mrow></mtd></mtr>
+              </mtable>
+              </mstyle>
+            </math>
+          </div>
+        </td>
+      </tr>
+
+      <tr>
+        <td>
           <code>malignmark</code> with <code>edge="left"</code>.<br>
           <small>Explicit mark before the <code>=</code> aligns the equals signs.</small>
         </td>

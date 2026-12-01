@@ -7,11 +7,23 @@
   <title>mathvariant tests (mathvariant/mathvariant.js)</title>
   <script type="module">
     import { _MathTransforms } from '../common/math-transforms.js';
+    // Same order as all-polyfills.js: mstyle copies mathvariant onto the tokens inside it,
+    // and mglyph puts an img in its token, before mathvariant runs.
+    import '../mstyle/mstyle.js';
+    import '../mglyph/mglyph.js';
     import './mathvariant.js';
 
     window.addEventListener('DOMContentLoaded', () => {
       document.querySelectorAll('.mathvariant-polyfill-after').forEach((root) => {
         _MathTransforms.transform(root);
+        // Show whether each token kept its mathvariant attribute (it is removed when every
+        // character, ignoring whitespace, has a math-style character).
+        const kept = [...root.querySelectorAll('mi, mn, mo, mtext, ms')]
+          .filter(token => token.hasAttribute('mathvariant'))
+          .map(token => `${token.localName}: ${token.getAttribute('mathvariant')}`);
+        const cell = document.createElement('td');
+        cell.textContent = kept.length ? `kept (${kept.join(', ')})` : 'removed';
+        root.after(cell);
       });
 
       const select = document.getElementById('math-font');
@@ -109,8 +121,12 @@
   <p>
     The <strong>Before</strong> column is outside the transform scope; the <strong>After</strong> column runs
     <code>mathvariant/mathvariant.js</code> via <code>_MathTransforms.transform</code>.
-    Supported elements match the selector <code>*[mathvariant]</code>; each row uses <code>mi</code> or <code>mn</code> as noted.
-    The polyfill replaces text with styled code points and removes <code>mathvariant</code> when every character mapped.
+    The polyfill converts token elements (<code>mi</code>, <code>mn</code>, <code>mo</code>, <code>mtext</code>, <code>ms</code>);
+    on <code>mstyle</code> and <code>math</code>, <code>mathvariant</code> is an inherited default that the
+    <code>mstyle</code> polyfill copies onto the tokens inside. Only text directly in the token is converted, so child
+    elements stay. The polyfill replaces text with styled code points and removes <code>mathvariant</code> when every
+    character (ignoring whitespace) mapped; the last column shows which tokens kept it.
+    The character mapping is checked against an explicit table by <code>node mathvariant/mathvarianttest.js</code>.
   </p>
 
   <div class="font-chooser">
@@ -142,6 +158,7 @@
         <th>Markup</th>
         <th>Before</th>
         <th>After</th>
+        <th><code>mathvariant</code> after</th>
       </tr>
     </thead>
     <tbody>
@@ -249,6 +266,47 @@
         <td><code>&lt;mi mathvariant="roundhand"&gt;ABCHWxyz&lt;/mi&gt;</code> (script + VS)</td>
         <td class="before-math"><math><mi mathvariant="roundhand">ABCHWxyz</mi></math></td>
         <td class="mathvariant-polyfill-after"><math><mi mathvariant="roundhand">ABCHWxyz</mi></math></td>
+      </tr>
+    </tbody>
+  </table>
+
+  <table class="tests">
+    <caption class="tests-caption">Other cases</caption>
+    <thead>
+      <tr>
+        <th>Markup</th>
+        <th>Before</th>
+        <th>After</th>
+        <th><code>mathvariant</code> after</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><code>&lt;mi mathvariant="Bold"&gt;ABC&lt;/mi&gt;</code> (values are case-insensitive: bold, removed)</td>
+        <td class="before-math"><math><mi mathvariant="Bold">ABC</mi></math></td>
+        <td class="mathvariant-polyfill-after"><math><mi mathvariant="Bold">ABC</mi></math></td>
+      </tr>
+      <tr>
+        <td><code>&lt;mi mathvariant="bold"&gt; x &lt;/mi&gt;</code> (whitespace needs no math style: removed)</td>
+        <td class="before-math"><math><mi mathvariant="bold"> x </mi></math></td>
+        <td class="mathvariant-polyfill-after"><math><mi mathvariant="bold"> x </mi></math></td>
+      </tr>
+      <tr>
+        <td><code>&lt;mi mathvariant="bold"&gt;x+&lt;/mi&gt;</code> (<code>+</code> has no bold character: kept)</td>
+        <td class="before-math"><math><mi mathvariant="bold">x+</mi></math></td>
+        <td class="mathvariant-polyfill-after"><math><mi mathvariant="bold">x+</mi></math></td>
+      </tr>
+      <tr>
+        <td><code>&lt;mstyle mathvariant="bold"&gt;&lt;mi&gt;x&lt;/mi&gt;&lt;mo&gt;+&lt;/mo&gt;&lt;mn&gt;2&lt;/mn&gt;&lt;/mstyle&gt;</code>
+          (on mstyle: x and 2 become bold; + has no bold character, so the mo keeps the attribute)</td>
+        <td class="before-math"><math><mstyle mathvariant="bold"><mi>x</mi><mo>+</mo><mn>2</mn></mstyle></math></td>
+        <td class="mathvariant-polyfill-after"><math><mstyle mathvariant="bold"><mi>x</mi><mo>+</mo><mn>2</mn></mstyle></math></td>
+      </tr>
+      <tr>
+        <td><code>&lt;mi mathvariant="bold"&gt;x&lt;mglyph src="../simple-knot.png" …/&gt;&lt;/mi&gt;</code>
+          (the x is bold and the image stays)</td>
+        <td class="before-math"><math><mi mathvariant="bold">x<mglyph src="../simple-knot.png" alt="knot" width="16px" height="16px"/></mi></math></td>
+        <td class="mathvariant-polyfill-after"><math><mi mathvariant="bold">x<mglyph src="../simple-knot.png" alt="knot" width="16px" height="16px"/></mi></math></td>
       </tr>
     </tbody>
   </table>

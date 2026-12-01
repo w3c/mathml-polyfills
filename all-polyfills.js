@@ -1,6 +1,7 @@
-/* See the file ../LICENSE.txt for the LICENSE of this file. */
+// @ts-check
+/* See the file ./LICENSE.txt for the LICENSE of this file. */
 import {_MathTransforms} from './common/math-transforms.js'
-import { applyMathStyleRoot } from './mstyle/mstyle.js'
+import './mstyle/mstyle.js'
 // After mstyle (attribute copy) and before measuring polyfills, so the
 // selected maction child is visible when those polyfills measure.
 import './maction/maction.js'
@@ -25,15 +26,21 @@ import './linebreaking/linebreaking.js'
 import './href/href.js'
 
 const mathmlPolyfillsLoad = function() {
-  const runTransformsOnPageLoad =
-    typeof (window.doNotRunTransformsOnPageLoad) === "undefined" ? true : window.doNotRunTransformsOnPageLoad;
-  if (runTransformsOnPageLoad) {
+  // A page sets window.doNotRunTransformsOnPageLoad = true (before loading this) to call
+  // transform() itself instead.
+  if (!(/** @type {any} */ (window).doNotRunTransformsOnPageLoad)) {
     console.log("Running MathML polyfills.")
+    // CSS that some polyfills need on the page (maction, elem-math).
+    // Pages that call transform() themselves add this the same way.
+    document.head.appendChild(_MathTransforms.getCSSStyleSheet());
     for (let m of document.querySelectorAll("math")) {
-      // mstyle descendants run inner-first. querySelectorAll('math') does not match
-      // the math element transform() is called on, so push that root afterward.
+      // A math nested in another math (e.g., in an mtext) is handled by the
+      // outer math's transform.
+      if (m.parentElement && m.parentElement.closest('math')) {
+        continue;
+      }
+      // transform() also runs the 'math' handlers (mstyle defaults, linebreaking) on m.
       _MathTransforms.transform(m);
-      applyMathStyleRoot(m);
     }
   }
 }
