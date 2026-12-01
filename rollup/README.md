@@ -10,23 +10,33 @@ Should you want to disable this, define before the inclusion or imports,
 
 ## Building the bundles
 
-The repository carries the latest results of the build since we last ran it. So you can just use that first.
+The repository carries built bundles. You don't need to rebuild them when you change a polyfill:
+on every push to `main`, the GitHub workflow rebuilds them, commits them if they changed, and
+deploys the site with them. Pull requests that change a polyfill are type-checked and test-built
+by the "Check polyfills" workflow.
 
-Building again:
+Building locally:
 
 - Go to the `rollup` folder and invoke: `npm install` then invoke `npm run build`.
 - Or, if you have installed rollup globally, you can invoke `./rollup-polyfills`.
 
-This will create the files `allpolyfillsbundle-module.js` and `allpolyfillsbundle-script.js` 
-in this directory.
+This will create the files `allpolyfillsbundle-module.js`, `allpolyfillsbundle-script.js`
+and `allpolyfillsbundle.js` in this directory.
+
+Type-checking: `npm run typecheck` (in the `rollup` folder) checks the polyfill files that start
+with `// @ts-check`, using [`../tsconfig.json`](../tsconfig.json).
 
 ## Tests
 
-The packaging in all forms is tested in the folder [`test-rollup-wraps`](test-rollup-wraps).
+From this directory, `npm test` runs the Node mathvariant table check
+(`mathvariant/mathvarianttest.js`). The "Check polyfills" GitHub workflow runs that,
+plus type-checking and a trial bundle build.
 
-You can test `test-es-import.html` and `test-script-embed.html` by serving from
+The packaging in all forms is exercised manually in the folder [`test-rollup-wraps`](test-rollup-wraps).
+
+You can open `test-es-import.html` and `test-script-embed.html` by serving from
 this directory (`rollup`).
-You can test a webpack-based import by running `npm run build` then serving the `dist` directory.
+You can try a webpack-based import by running `npm run build` then serving the `dist` directory.
 
 ## Use as a script element
 
