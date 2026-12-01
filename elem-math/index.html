@@ -1893,6 +1893,25 @@ test individually and in combinations
   </li>
 </ol>
 
+<h2>Long division with full-width mslines</h2>
+<ol>
+  <li> an msline without a length spans the dividend's columns only: the lines should start at the column of
+    the minus sign and stop at the right of the dividend, not run under the divisor and bracket
+    <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
+      <mlongdiv longdivstyle="lefttop">
+        <mn>12</mn><mn>23</mn>
+        <mn>276</mn>
+        <msrow position="1"><mo>-</mo><mn>24</mn></msrow>
+        <msline></msline>
+        <mn>36</mn>
+        <msrow><mo>-</mo><mn>36</mn></msrow>
+        <msline></msline>
+        <mn>0</mn>
+      </mlongdiv>
+    </math>
+  </li>
+</ol>
+
 <h2>Long divsion with too few arguments</h2>
 <ol>
   <li> three arguments
