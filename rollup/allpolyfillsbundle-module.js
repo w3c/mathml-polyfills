@@ -5607,6 +5607,25 @@ class TableRow {
         this.addSpacingAfterRow = false;
         /** @type {Overhang[]} Overhangs of a full-width underline; drawn at the row's first and last cells. */
         this.overhangs = [];
+        /**
+         * A full-width `msline` under this row, drawn by {@link ElemMath#drawStackUnderlines} once the
+         * stack's columns are known.
+         * @type {{thickness: string, color: string, overhangs: Overhang[]} | null}
+         */
+        this.stackUnderline = null;
+    }
+
+    /**
+     * Records a full-width `msline` (no `length`) under this row. It spans the stack's columns, which
+     * for an `mlongdiv` are only the dividend's, not the divisor's or the bracket's; those are added
+     * later, so the line is drawn by {@link ElemMath#drawStackUnderlines} before then.
+     * @param {string} thickness - CSS border width.
+     * @param {string} color
+     * @param {Overhang[]} lineOverhangs
+     */
+    addStackUnderline(thickness, color, lineOverhangs) {
+        this.stackUnderline = { thickness, color, overhangs: lineOverhangs };
+        this.addSpacingAfterRow = true;
     }
 
     /**
@@ -6121,7 +6140,7 @@ class ElemMath {
                 const lineOverhangs = overhangs(this.getAttr(child, 'leftoverhang', '0').trim(),
                                                 this.getAttr(child, 'rightoverhang', '0').trim(), thickness, mathcolor);
                 if (length === 0) {
-                    previousRow.addUnderline(thickness, mathcolor, lineOverhangs);
+                    previousRow.addStackUnderline(thickness, mathcolor, lineOverhangs);
                 } else {
                     // The line is placed as if it were a number with `length` digits, so it has
                     // the same alignment point a row of `length` cells would have.
@@ -6188,6 +6207,28 @@ class ElemMath {
             row.data = row.padOnLeft(row.data, maxLeftOfAlignPt - (row.data.length - row.nRight));
             row.data = row.padOnRight(row.data, maxRightOfAlignPt - row.nRight);
             row.nRight = maxRightOfAlignPt;
+        }
+    }
+
+    /**
+     * Draws the full-width `msline`s ({@link TableRow#addStackUnderline}) under every cell their rows
+     * have now. Called once the stack's rows are lined up and before an `mlongdiv`'s divisor and
+     * result are attached, so the lines cover the stack's columns and no others.
+     * @param {TableRow[]} rows
+     */
+    drawStackUnderlines(rows) {
+        for (const row of rows) {
+            const line = row.stackUnderline;
+            if (!line || row.data.length === 0) {
+                continue;
+            }
+            for (const cell of row.data) {
+                cell.style += border('bottom', line.thickness, line.color);
+            }
+            for (const overhang of line.overhangs) {
+                row.data[overhang.side === 'left' ? 0 : row.data.length - 1].overhangs.push(overhang);
+            }
+            row.stackUnderline = null;
         }
     }
 
@@ -6531,6 +6572,7 @@ class ElemMath {
         // mlongdiv's first two children are the divisor and the result; addOnLongDivParts places them.
         this.processChildren(el, stackRows, 0, 0, isLongDiv ? 2 : 0);
         this.processShifts(stackRows);
+        this.drawStackUnderlines(stackRows);
         if (isLongDiv) {
             stackRows = this.addOnLongDivParts(el.children[0], el.children[1], stackRows);
         }
