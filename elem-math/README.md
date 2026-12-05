@@ -56,7 +56,6 @@ The drawing uses the stack's font, size and color.
 ## Known limits
 
 - An `mlongdiv` divisor or result taller than one row: only its first row is used.
-- An underline in a row with a taller cell (a fraction, say) is lower under that cell.
 - `align` is applied by measuring the drawing once it is in the page (and again when web fonts have
   loaded), so later changes in size aren't followed.
 - An `mscarries` as the last child is drawn rather than treated as an error.

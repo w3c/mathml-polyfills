@@ -193,6 +193,36 @@ __</pre>
   ___</pre>
     </div>
 
+    <h2>Lines next to a fraction</h2>
+    <p>A fraction goes lower than the digits beside it. These tests also check that the line under
+      its row is straight and below the fraction (it used to be drawn lower under the fraction only).</p>
+
+    <div class="test" data-straight-line="true" data-name="a full-width msline under a row with a fraction">
+      <math display="block"><mstack stackalign="left">
+        <msrow><none/><mn>10</mn><mfrac><mn>2</mn><mn>3</mn></mfrac></msrow>
+        <msrow><mo>+</mo><none/><mn>4</mn><mfrac><mn>1</mn><mn>3</mn></mfrac></msrow>
+        <msline/>
+        <msrow><none/><mn>14</mn><mfrac><mn>3</mn><mn>3</mn></mfrac><mo>=</mo><mn>15</mn></msrow>
+      </mstack></math>
+      <pre class="expected">
+ 10[23]
++ 4[13]
+__________
+ 14[33]=15</pre>
+    </div>
+
+    <div class="test" data-straight-line="true" data-name="msline length=2 under the last row, which has a fraction">
+      <math display="block"><mstack stackalign="right">
+        <mn>12</mn>
+        <msrow><mn>1</mn><mfrac><mn>1</mn><mn>2</mn></mfrac></msrow>
+        <msline length="2"/>
+      </mstack></math>
+      <pre class="expected">
+12
+1[12]
+_____</pre>
+    </div>
+
     <h2>mscarries</h2>
     <p>The last carry is over the last column of the row below
       (for <code>decimalpoint</code>, the last column left of the decimal point).</p>
@@ -423,6 +453,13 @@ __
       /** The layout drawn in `host`'s shadow root, as text. */
       function gridText(host) {
         const cells = host.shadowRoot.querySelectorAll('div.elem-math > div.elem-math-cell:not(.elem-math-spacer)');
+        // A line under a cell is the top border of the spacer cell below it.
+        const underlined = new Set();
+        for (const spacer of host.shadowRoot.querySelectorAll('div.elem-math > div.elem-math-spacer')) {
+          if (/border-top/.test(spacer.getAttribute('style') || '')) {
+            underlined.add(`${parseInt(spacer.style.gridRow) - 1},${spacer.style.gridColumn}`);
+          }
+        }
         /** @type {Map<number, Element[]>} */
         const rows = new Map();
         for (const cell of cells) {
@@ -439,7 +476,7 @@ __
           let underline = '';
           for (const cell of rows.get(iRow)) {
             const token = cell ? cellToken(cell) : ' ';
-            const isUnderlined = cell && /border-bottom/.test(cell.getAttribute('style') || '');
+            const isUnderlined = cell && underlined.has(`${iRow},${cell.style.gridColumn}`);
             text += token;
             underline += (isUnderlined ? '_' : ' ').repeat(token.length);
           }
@@ -449,6 +486,41 @@ __
           }
         }
         return lines.join('\n');
+      }
+
+      /**
+       * Why the horizontal lines drawn in `host` aren't one straight line below every fraction
+       * above it, or '' if they are.
+       */
+      function straightLineProblem(host) {
+        const grid = host.shadowRoot.querySelector('div.elem-math');
+        /** The top of each horizontal border, in px. */
+        const lineTops = [];
+        for (const el of grid.querySelectorAll('*')) {
+          const style = getComputedStyle(el);
+          const box = el.getBoundingClientRect();
+          if (style.borderTopStyle !== 'none' && parseFloat(style.borderTopWidth) > 0) {
+            lineTops.push(box.top);
+          }
+          if (style.borderBottomStyle !== 'none' && parseFloat(style.borderBottomWidth) > 0) {
+            lineTops.push(box.bottom - parseFloat(style.borderBottomWidth));
+          }
+        }
+        if (lineTops.length === 0) {
+          return 'no line is drawn';
+        }
+        const top = Math.min(...lineTops);
+        const bottom = Math.max(...lineTops);
+        if (bottom - top > 0.5) {
+          return `the line is broken: its pieces are between ${top.toFixed(1)}px and ${bottom.toFixed(1)}px`;
+        }
+        for (const frac of grid.querySelectorAll('mfrac')) {
+          const box = frac.getBoundingClientRect();
+          if (box.top < top && box.bottom > top + 0.5) {
+            return `the line (at ${top.toFixed(1)}px) goes through a fraction (${box.top.toFixed(1)}px to ${box.bottom.toFixed(1)}px)`;
+          }
+        }
+        return '';
       }
 
       function showText(test, label, text) {
@@ -484,6 +556,13 @@ __
             if (!passed) {
               showText(test, 'expected:', expected);
               showText(test, 'actual:', layouts.length === 1 ? layouts[0] : `${layouts.length} drawings`);
+            }
+          }
+          if (test.dataset.straightLine && hosts.length === 1) {
+            const problem = straightLineProblem(hosts[0]);
+            if (problem) {
+              passed = false;
+              showText(test, 'line:', problem);
             }
           }
         } catch (e) {
