@@ -63,14 +63,16 @@
  *      which is then merged into the digits. The merged carry stays inline so the two still stack.
  *    - An empty cell under a carry gets a hidden "0", so the carry has a digit to sit beside.
  *
- * 5. Lines. An `msline` underlines the row before it with CSS bottom borders: the whole row for
- *    `length="0"`, or `length` cells placed as if they were a number with that many digits (so
- *    `position` and `stackalign` apply to it). An empty spacer row follows each underlined row.
- *    `leftoverhang` and `rightoverhang` are extra lines positioned against the end cells; when one
- *    sticks out past the first or last column, the grid is padded to make room. The color
- *    defaults to `currentColor`, so lines match the digits. Known limit: a border is at the
- *    bottom of its own cell, so a cell taller than the rest of its row (an `mfrac`) puts its part
- *    of the line lower.
+ * 5. Lines. An `msline` underlines the row before it: the whole row for `length="0"`, or `length`
+ *    cells placed as if they were a number with that many digits (so `position` and `stackalign`
+ *    apply to it). The line is drawn as the top border of the cells of an empty spacer row that
+ *    follows the underlined row, not as the bottom border of the underlined cells: the cells are
+ *    aligned on their baselines, so a cell that goes lower than the rest of its row (an `mfrac`)
+ *    would put its part of the line lower and break it. The top of the next grid row is below
+ *    every cell. Lines that long division draws with no space after them get a spacer row of zero
+ *    height. `leftoverhang` and `rightoverhang` are extra lines positioned against the end cells;
+ *    when one sticks out past the first or last column, the grid is padded to make room. The
+ *    color defaults to `currentColor`, so lines match the digits.
  *
  * 6. Long division. The children after the divisor and result are laid out as an `mstack` first;
  *    then {@link ElemMath#addOnLongDivParts} makes rows for the divisor and result and attaches
@@ -141,10 +143,19 @@ div.elem-math {
     box-sizing: border-box;
 }
 
-/* Empty rows added after underlines need explicit height (no content to give them one). */
+/* Empty rows added after underlines need explicit height (no content to give them one).
+   Their cells' top borders draw the underlines. */
 .elem-math-spacer {
     align-self: stretch;
     height: .5ex;
+}
+/* A spacer row that only draws a line (long division lines with no space after them). */
+.elem-math-spacer.elem-math-line-only {
+    height: 0;
+}
+/* A vertical rule continued through a spacer row fills the row, which the underlines' borders make taller. */
+.elem-math-spacer.elem-math-vrule-cell {
+    height: auto;
 }
 
 /* Curved bracket: absolutely positioned child so placement is relative to the cell box, not the grid item. */
@@ -190,10 +201,10 @@ div.elem-math {
 .carry-e, .carry-w { top: 50%; transform: translateY(-50%); }
 
 /* msline leftoverhang / rightoverhang: the line continued past the first or last underlined cell.
-   top: 100% puts it where the cell's border-bottom is. */
+   It is in a spacer cell, and bottom: 100% puts it where that cell's border-top is. */
 .elem-math-overhang {
     position: absolute;
-    top: 100%;
+    bottom: 100%;
     height: 0;
 }
 
@@ -283,14 +294,24 @@ const NON_BREAKING_SPACE = '\u00A0';
 const NO_SPACE = '\u200A';
 
 /**
- * CSS for one border of a cell, for example `border-bottom: .35ex solid black;`.
+ * A CSS border value for a line, for example `.35ex solid black`.
+ * @param {string} thickness
+ * @param {string} color
+ * @returns {string}
+ */
+function line(thickness, color) {
+    return `${thickness} solid ${color}`;
+}
+
+/**
+ * CSS for one border of a cell, for example `border-left: .35ex solid black;`.
  * @param {'top' | 'right' | 'bottom' | 'left'} side
  * @param {string} thickness
  * @param {string} color
  * @returns {string}
  */
 function border(side, thickness, color) {
-    return `border-${side}: ${thickness} solid ${color};`;
+    return `border-${side}: ${line(thickness, color)};`;
 }
 
 /**
@@ -422,6 +443,11 @@ class TableCell {
         this.style = style || '';
         /** CSS for a vertical rule on the cell's left or right side. Kept apart from `style` so spacer rows can repeat it. */
         this.verticalRule = '';
+        /**
+         * A line under the cell, as a CSS border value ('' for none). It is drawn by the spacer row
+         * after the cell's row (see {@link ElemMath#expandMStackElement}).
+         */
+        this.underline = '';
         /** Class names for the rendered cell (for example `separator`). */
         this.classes = new Set();
         /** Draw the curved bracket of `longdivstyle="lefttop"` in this cell. */
@@ -511,7 +537,8 @@ class TableRow {
         this.data = cells;
         this.nRight = nRight;
         this.shift = shift;
-        this.style = '';
+        /** A line under every cell of the row, as a CSS border value ('' for none). See {@link TableCell#underline}. */
+        this.underline = '';
         /** Insert a spacer grid row after this one (e.g. after `msline` underline). */
         this.addSpacingAfterRow = false;
         /** @type {Overhang[]} Overhangs of a full-width underline; drawn at the row's first and last cells. */
@@ -538,21 +565,19 @@ class TableRow {
     }
 
     /**
-     * Full-width `border-bottom` on this row (e.g. `msline` with default length).
-     * TODO: each cell's border is at the bottom of that cell, so a cell taller than the others in
-     * its row (an mfrac, say) puts its part of the line lower. The same goes for addUnderlineToCells.
+     * A line under every cell of this row.
      * @param {string} lineUnderThickness - CSS border width (e.g. `.35ex`).
      * @param {string} color - `mathcolor` / resolved color.
      * @param {Overhang[]} [lineOverhangs]
      */
     addUnderline(lineUnderThickness, color, lineOverhangs = []) {
-        this.style += border('bottom', lineUnderThickness, color);
+        this.underline = line(lineUnderThickness, color);
         this.overhangs.push(...lineOverhangs);
         this.addSpacingAfterRow = true;
     }
 
     /**
-     * Underline a run of cells with `border-bottom` (finite `msline length`).
+     * Underline a run of cells (finite `msline length`).
      * The run ends `shift` cells left of the row's alignment point (a negative `shift` ends it right of the point).
      * The row is padded if the run goes past either end of it.
      * @param {number} shift - Column index offset (`msline` / `position`).
@@ -575,7 +600,7 @@ class TableRow {
         }
 
         for (let i = right - length; i < right; i++) {
-            this.data[i].style += border('bottom', thickness, color);
+            this.data[i].underline = line(thickness, color);
         }
         for (const overhang of lineOverhangs) {
             this.data[overhang.side === 'left' ? right - length : right - 1].overhangs.push(overhang);
@@ -1127,14 +1152,14 @@ class ElemMath {
      */
     drawStackUnderlines(rows) {
         for (const row of rows) {
-            const line = row.stackUnderline;
-            if (!line || row.data.length === 0) {
+            const stackLine = row.stackUnderline;
+            if (!stackLine || row.data.length === 0) {
                 continue;
             }
             for (const cell of row.data) {
-                cell.style += border('bottom', line.thickness, line.color);
+                cell.underline = line(stackLine.thickness, stackLine.color);
             }
-            for (const overhang of line.overhangs) {
+            for (const overhang of stackLine.overhangs) {
                 row.data[overhang.side === 'left' ? 0 : row.data.length - 1].overhangs.push(overhang);
             }
             row.stackUnderline = null;
@@ -1365,7 +1390,7 @@ class ElemMath {
         }
         this.processShifts(stackRows);
         if (this.longdivstyle === 'lefttop') {
-            stackRows[0].data[iLastDivisorDigit].style += border('bottom', MSLINETHICKNESS_MEDIUM, mathcolor);
+            stackRows[0].data[iLastDivisorDigit].underline = line(MSLINETHICKNESS_MEDIUM, mathcolor);
         }
         return stackRows;
     }
@@ -1512,19 +1537,6 @@ class ElemMath {
                 const cellData = row.data[colIndex];
                 const htmlCell = document.createElement('div');
                 htmlCell.className = 'elem-math-cell';
-                const cellOverhangs = cellData.overhangs.concat(row.overhangs.filter(overhang =>
-                    overhang.side === 'left' ? colIndex === 0 : colIndex === row.data.length - 1));
-                for (const overhang of cellOverhangs) {
-                    const line = document.createElement('div');
-                    line.className = 'elem-math-overhang';
-                    line.style.width = overhang.length;
-                    line.style.borderTop = `${overhang.thickness} solid ${overhang.color}`;
-                    line.style[overhang.side === 'left' ? 'right' : 'left'] = '100%';
-                    htmlCell.appendChild(line);
-                    if (overhang.side === 'left' ? colIndex === 0 : colIndex === maxColumns - 1) {
-                        outerOverhangs[overhang.side].push(overhang.length);
-                    }
-                }
                 if (cellData.verticalRule) {
                     htmlCell.classList.add('elem-math-vrule-cell');
                 }
@@ -1541,7 +1553,7 @@ class ElemMath {
                     htmlCell.appendChild(cellData.data);
                 }
 
-                htmlCell.setAttribute('style', `${row.style}${cellBoxStyle(cellData)}${cellData.style}${cellData.verticalRule}`);
+                htmlCell.setAttribute('style', `${cellBoxStyle(cellData)}${cellData.style}${cellData.verticalRule}`);
                 if (!cellData.curvedLine) {
                     htmlCell.classList.add(...cellData.classes);
                 }
@@ -1559,16 +1571,39 @@ class ElemMath {
                 gridRoot.appendChild(htmlCell);
             }
 
-            if (row.addSpacingAfterRow) {
+            // The row's underlines are the top borders of a spacer row after it, so that they are
+            // straight even when a cell (an mfrac, say) goes lower than the rest of the row.
+            const hasUnderline = !!row.underline || row.data.some(cell => cell.underline);
+            if (row.addSpacingAfterRow || hasUnderline) {
                 const spacerRow = rowIndex + 1;
                 for (let colIndex = 0; colIndex < row.data.length; colIndex++) {
                     const cellData = row.data[colIndex];
                     const newCell = document.createElement('div');
                     newCell.className = 'elem-math-cell elem-math-spacer';
+                    if (!row.addSpacingAfterRow) {
+                        newCell.classList.add('elem-math-line-only');
+                    }
                     if (cellData.verticalRule) {
                         // Continue the vertical rule through the spacer row.
                         newCell.classList.add('elem-math-vrule-cell');
                         newCell.setAttribute('style', cellData.verticalRule);
+                    }
+                    const underline = cellData.underline || row.underline;
+                    if (underline) {
+                        newCell.style.borderTop = underline;
+                    }
+                    const cellOverhangs = cellData.overhangs.concat(row.overhangs.filter(overhang =>
+                        overhang.side === 'left' ? colIndex === 0 : colIndex === row.data.length - 1));
+                    for (const overhang of cellOverhangs) {
+                        const overhangLine = document.createElement('div');
+                        overhangLine.className = 'elem-math-overhang';
+                        overhangLine.style.width = overhang.length;
+                        overhangLine.style.borderTop = line(overhang.thickness, overhang.color);
+                        overhangLine.style[overhang.side === 'left' ? 'right' : 'left'] = '100%';
+                        newCell.appendChild(overhangLine);
+                        if (overhang.side === 'left' ? colIndex === 0 : colIndex === maxColumns - 1) {
+                            outerOverhangs[overhang.side].push(overhang.length);
+                        }
                     }
                     newCell.style.gridColumn = (colIndex + 1).toString();
                     newCell.style.gridRow = spacerRow.toString();
