@@ -62,6 +62,8 @@
  *    - Two `mscarries` in a row: the first is merged into the second (as if `location="n"`),
  *      which is then merged into the digits. The merged carry stays inline so the two still stack.
  *    - An empty cell under a carry gets a hidden "0", so the carry has a digit to sit beside.
+ *    - An `mscarries` followed by an `msline` annotates the line, so it is drawn as a row of its
+ *      own (carries written above the sum's line) and is not merged into the row after the line.
  *
  * 5. Lines. An `msline` underlines the row before it: the whole row for `length="0"`, or `length`
  *    cells placed as if they were a number with that many digits (so `position` and `stackalign`
@@ -896,7 +898,9 @@ class ElemMath {
     add(rows, newRow) {
         const previousRow = rows[rows.length - 1];
 
-        if (rows.length === 0 ||
+        // A carries row followed by an msline annotates the line, not the row after it: it is
+        // drawn as a row of its own above the line instead of being merged into the next row.
+        if (rows.length === 0 || previousRow.addSpacingAfterRow ||
             !previousRow.data.some(cell => cell.carry)) {
             rows.push(newRow);
             return;
