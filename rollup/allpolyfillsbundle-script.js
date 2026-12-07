@@ -5988,7 +5988,9 @@ div.elem-math {
       add(rows, newRow) {
           const previousRow = rows[rows.length - 1];
 
-          if (rows.length === 0 ||
+          // A carries row followed by an msline annotates the line, not the row after it: it is
+          // drawn as a row of its own above the line instead of being merged into the next row.
+          if (rows.length === 0 || previousRow.addSpacingAfterRow ||
               !previousRow.data.some(cell => cell.carry)) {
               rows.push(newRow);
               return;
